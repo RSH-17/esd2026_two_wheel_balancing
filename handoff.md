@@ -1,46 +1,38 @@
-# Handoff: Pi↔Uno 시리얼 링크 동작 확인 완료 — 다음은 IMU 재연결 → imu_calib.py → `--imu on` baseline
+# Handoff: Pi 단독 + 소프트웨어 PWM 으로 결정 — 다음은 1 단계 승인 → IMU · 필터 · NullDrive 루프
 
-**Last session close**: 2026-11-25 04:33 (Pi, 종료 커밋은 이 파일과 함께 생성됨)
-**상태**: ready — 학생 답 2 건 (마감 · ROS 필수 여부) 대기
+**Last session close**: 2026-11-30 02:28 (노트북, 종료 커밋은 이 파일과 함께 생성됨)
+**상태**: **1 단계 코드 작성 승인 대기.** 이번 세션은 논의 · 자료 조사만 함 (코드 · 측정 없음). 하드웨어는 모두 미연결 (02:13). 모터 전원은 보류. 시연은 12-15
 
 ## 세션 시작의 순서
-1. 훅 출력 `session_start_time:` 을 확인함 (노트북 · Pi 모두 동작 확인됨). 기기마다 `timedatectl` 로 시간대가 KST 인지 확인함
-2. `git log --oneline 24f9e69..HEAD` 로 커밋을 **전부** 확인함 (이번 세션 11 건 + 종료 커밋 2 건)
+1. 훅 출력 `session_start_time:` 을 확인함. 안 보이면 직접 `date` · `git pull` 을 실행함
+2. `git log --oneline 08407ba..HEAD` 로 커밋을 **전부** 확인함 (이번 세션은 종료 커밋뿐). Pi 에 push 안 된 커밋이 있는지도 Pi 에서 확인함
 3. 이 파일을 정독함 → 아래 시퀀스를 계획으로 보고 → 승인 후 착수
 
 ## 다음 작업 시퀀스 (단일)
-1. 류시현에게 답 2 건을 받음: 11-28 마감 여부, 과목에서 ROS 2 가 필수인지
-2. 학생이 MPU-6050 을 Pi I2C (bus 1, 0x68) 에 다시 연결함 → `python3 src/sensing/mpu6050_raw.py` 로 WHO_AM_I 와 raw 값을 확인함
-3. `src/sensing/imu_calib.py` 를 작성함: 축 방향 · θ₀ · gyro bias · raw→deg/dps 변환을 한 곳에 둠 (§5-5 · §8-B). 보정값 파일을 커밋함
-4. `loop_bench` 의 `theta_deg` · `gyro_dps` 열을 `imu_calib` 로 채움
-5. 새 사전등재를 만들어 `--imu on` 으로 ROS off/on baseline 을 측정함 (탐색 1 회 → 확증 3 회). 기준은 `2026-11-25-loop-timing-baseline.md` 와 같게 둠
-6. 그 결과로 류시현이 A/B 를 결정함 (A: IMU 는 Pi / B: Uno)
+1. 류시현에게 1 단계 승인을 받음. 범위: `src/sensing/imu_calib.py` · 상보 필터 · `NullDrive` · 새 Pi 단독 200 Hz 루프 (ROS off) · 시험. **모터용 GPIO 는 쓰지 않음**
+2. 코드와 시험을 작성함: 변환 전 범위 스윕, 가짜 센서로 I2C 실패 → 이전 값을 다시 쓰지 않고 정지 유지 (다시 ARM 해야 풀림). `loop_bench.py` 는 Uno 가 없으면 시작되지 않으므로 그대로 두고, 로그 스레드만 재사용함
+3. 학생이 Pi 전원을 끄고 **IMU 만** 물리 핀 6 (GND) → 1 (3.3 V) → 3 (SDA) → 5 (SCL) 순서로 연결함. 단락을 확인한 뒤 `python3 src/sensing/mpu6050_raw.py` 의 출력을 받음
+4. 앞으로 기울일 때 θ 가 + 인지 확인하고 θ₀ · gyro bias 를 측정해 보정값 파일을 커밋함. 필터 시정수는 측정으로 정함
+5. 사전등재 → 양성 대조 (100 ms 정지 · 로그 1 행 삭제 · I2C 실패 주입) → 60 s 탐색 1 회 → 통과하면 확증 3 회. 기준 (안): `check_log` PASS · I2C 오류 0 · 로그 행 수 = tick 수
+6. 결과를 보고한 뒤 2 단계 (MDD3A 없이 Pi 핀 신호 시험) 계획을 따로 승인받음. 4 채널 이상의 로직 분석기가 필요함
 
 ## 핵심 진입점
-- 회의록 `docs/meeting-notes/2026-11-25-0309-arduino-serial-link-stage1.md`
-- 실험 기록 `logs/experiments/2026-11-25-{loop-timing-baseline,loop-jitter-cause,gil-switch-interval}.md`
-- `firmware/serial_link/serial_link.ino` · `src/comm/serial_link.py` · `src/control/loop_bench.py` · `tests/test_serial_link.py`
-- 빌드: `~/.local/bin/arduino-cli compile -b arduino:avr:uno firmware/serial_link` (업로드는 `upload -p /dev/serial/by-id/usb-Arduino* …`)
+- 회의록 `docs/meeting-notes/2026-11-30-0153-pi-only-software-pwm.md` (배선표의 근거 · 2 단계 기준 가정 · 자료 링크)
+- `src/sensing/mpu6050_raw.py` · `src/control/loop_bench.py` · `hw/limits.py` (임시값) · `tools/check_log.py`
+- Uno 링크 (보류, 지우지 않음): `firmware/serial_link/` · `src/comm/serial_link.py`. 11-25 기록은 `logs/experiments/`
 
 ## 확정 (재론 불요)
-- MPU-6050 은 bus=1, addr=0x68 (2026-11-24 확인됨). 지금은 **미연결**
-- Uno R3 가 PWM 을 맡음 · 엔코더 없음 · USB 연결 · 제어는 순수 Python 스레드, ROS 는 파라미터 · 모니터링만 — 류시현 (11-25 02:42 · 02:56)
-- 제어 루프 200 Hz 목표 · Δt 는 실측 — 류시현
-- Pi 시간대는 `Asia/Seoul`, 시계는 NTP — 류시현 · 03:21
-- 링크 프로토콜 `M,seq,u_l,u_r,*CK` / `A,seq,crc_err,fmt_err,wd_trip,*CK`, ‰ 단위, 115200 baud (가정으로 보고함, 반대 의견 없음)
-- 펌웨어 watchdog 50 ms 가 실제로 동작함 (pc2). `MOTOR_ENABLE 1` 은 컴파일 에러로 막혀 있음 — 모터 출력은 별도 계획이 필요함
-- RTT 는 tight 모드에서 약 3–7 ms (n=1) → 응답을 기다리는 동기 방식은 쓰지 않음
-- baseline 기준 3 「응답이 2 tick 이내」 · 로그는 `logs/runs/` 에 커밋함 · 구동 명령이 없는 측정은 에이전트가 실행함 — 류시현 · 04:04
-- 지연 원인 추적은 보류함 (GIL 가설은 기각됨) — 류시현 · 04:29
+- ROS off 로 먼저 개발함 (02:02). 먼저 Pi 만으로 제어하고 Uno 는 나중에 추가함 (02:09) — 류시현 (11-30). 11-25 의 「Uno 가 PWM」 은 그때까지 보류함
+- MDD3A · MPU-6050 은 물리 핀 1 · 3 · 5 · 6 · M1 은 **GPIO** 12 · 13 (물리 32 · 33) · M2 는 **GPIO** 18 · 19 (물리 12 · 35) — 류시현 (11-30 02:13). A/B 배정 (12 · 18 이 A) 은 가정임
+- 소프트웨어 PWM — 류시현 (11-30 02:24). `lgpio` · `smbus2` 는 11-24 결정임
+- 엔코더 없음 · 200 Hz 목표 (Δt 는 실측) · IMU 는 bus 1, 0x68 · 로그는 `logs/runs/` 에 커밋함 · 구동 명령이 없는 측정은 에이전트가 실행함 · 지연 원인 추적은 보류함 — 류시현 (11-24 · 11-25)
 
-## 미결 (결정할 사람)
-- 11-28 마감 · 과목에서 ROS 2 가 필수인지 — 류시현
-- 지연 원인 추적을 언제 재개할지 — 류시현 (권고: IMU 를 연결한 뒤 제어에서 문제가 될 때). 재개 시 첫 실험은 스레드 하나짜리 60 s 측정
-- 회의록의 규칙 개정 후보 4 건을 승격할지 — 류시현
-- git 전역 `user.name` · `user.email` (Pi 는 저장소 로컬 설정에만 있음), 「`jq -e` 검증 기기」 — 류시현
+## 안전 (2 단계 전에 반드시 읽음)
+- **수동 차단 스위치를 구할 수 없고 (02:21) 외부 독립 정지 장치도 구현할 수 없음 (02:18).** 차단 수단 · 퓨즈 · stopper 등 안전 조건을 모두 갖출 때까지 바퀴를 띄운 시험을 포함해 **모터 전원을 쓰지 않음** (§3-2 · §3-3). OS 가 멈추는 경우는 소프트웨어로 확실히 막을 수 없음
+- MDD3A 에는 EN 핀이 없음. LOW/LOW 는 브레이크이고, 테스트 버튼을 누르면 최고 속도로 돎. `5VO` 는 Pi 에 연결하지 않음
+- `lgpio` master 소스 기준 (Pi 의 0.2.0.0 은 미확인): 주파수 0 은 핀을 LOW 로 바꾸지 않음 → 비상 정지는 **PWM 끔 → LOW 씀** 순서. 평소의 정지 · 방향 전환은 0 % PWM 으로 함 (모두 끄면 다시 켤 때 약 20 ms 이상 걸릴 수 있음)
 
-## 환경 유의
-- 임시 계측 `serial_link --trace` · `loop_bench --diag` · `tools/analyze_jitter.py` 는 추적을 재개할 때 쓰려고 **일부러 남겨 둠**. 원인이 확정되면 별도 커밋으로 지움 (§5-3)
-- 학생에게 줄 명령은 짧게 함: 긴 명령은 붙여 넣는 중에 줄이 나뉘어 따로 실행된 적이 있음
-- `~/.local/bin` 은 다시 로그인하기 전까지 PATH 에 없음. arduino-cli 는 전체 경로로 씀
-- `sudo` 명령은 학생이 직접 실행함 (§3-4). Pi 접속 정보는 `.env` 에만 둠
+## 미결 (결정할 사람: 류시현)
+- **1 단계 승인** · 전원 차단 수단 (권고: DC 전원 장치 대여, 교수 · 조교에게 확인) · 로직 분석기 대여 · 스톨 전류 · 배터리 · 퓨즈 · `vbat` 측정 방법
+- ROS 2 필수 여부 · 지연 원인 추적 재개 시점 (남겨 둔 임시 계측 `--trace` · `--diag` · `tools/analyze_jitter.py` 포함) · 규칙 개정 후보 (11-25 4 건, 11-30 3 건) · Pi 의 git 전역 설정 (노트북은 설정됨) · 「`jq -e` 검증 기기」
+- 커밋에 AI trailer 를 붙이지 않음 (§9 r2). 확인한 이전 커밋 14 건에는 `Co-Authored-By` 가 있음 (이력은 고치지 않음)
