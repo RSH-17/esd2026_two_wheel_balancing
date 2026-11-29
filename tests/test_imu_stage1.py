@@ -1,0 +1,406 @@
+"""Stage-1 tests: conversion, filter, IMU health, arming, loop (fake IMU only).
+
+Run from the repo root:
+  python3 -m unittest discover -s tests -t . -v
+"""
+
+import csv
+import io
+import json
+import math
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+
+from hw.limits import FALL_ANGLE_DEG, MOTOR_MAX_DUTY
+from src.control import pi_loop
+from src.control.balance_core import ARMED, DISARMED, FAULT, BalanceCore
+from src.control.complementary import ComplementaryFilter
+from src.control.drive import NullDrive
+from src.sensing import imu_monitor as im
+from src.sensing.imu_calib import (CalibError, ImuCalib, accel_theta_deg, gyro_theta_rate_dps,
+                                   load_calib)
+from src.sensing.mpu6050_raw import RawSample
+
+# Test values only, NOT measured calibration
+CAL = dict(theta0_deg=0.0, gy_bias_lsb=-22.0, gyro_lsb_per_dps=131.0, ax_offset_lsb=0.0,
+           az_offset_lsb=0.0, ax_lsb_per_g=16384.0, az_lsb_per_g=16384.0, tau_s=0.5,
+           source="unit test")
+DT = 0.005
+
+
+def calib(**kw):
+    return ImuCalib(**{**CAL, **kw})
+
+
+class FakeImu:
+    """Upright and still with a little noise; set `mode` to misbehave."""
+
+    def __init__(self, theta_deg=0.0):
+        self.theta_deg = theta_deg
+        self.mode = "ok"
+        self.n = 0
+        self.power = 0x00
+        self.configured = 0
+        self.gy_extra = 0
+        self.config_error = False
+
+    def configure(self):
+        if self.config_error:
+            raise im.ImuConfigError("fake mismatch")
+        self.configured += 1
+        self.power = 0x00
+        return {"0x6B": "0x00"}
+
+    def read_power(self):
+        return self.power
+
+    def read_raw(self):
+        self.n += 1
+        if self.mode == "i2c":
+            raise OSError("fake")
+        if self.mode == "zero":
+            return RawSample(0, 0, 0, 0, 0, 0, 0)
+        k = 0 if self.mode == "frozen" else self.n % 7
+        th = math.radians(self.theta_deg)
+        return RawSample(ax=round(-16384 * math.sin(th)) + k, ay=-330, az=round(-16384 * math.cos(th)),
+                         temp=-1000, gx=100 + k, gy=-22 + k + self.gy_extra, gz=-133)
+
+
+class Rig:
+    def __init__(self, cal=None, controller=lambda th, rate: (0.1, 0.2), fake=None, use_calib=True):
+        self.fake = fake or FakeImu()
+        self.mon = im.ImuMonitor(self.fake)
+        self.drive = NullDrive()
+        self.core = BalanceCore(self.mon, (cal or calib()) if use_calib else None, self.drive, controller)
+        self.now = 100.0
+        self.core.prepare(self.now)
+
+    def step(self, n=1):
+        for _ in range(n):
+            self.now += DT
+            s = self.core.step(self.now)
+        return s
+
+    def settle(self):
+        for _ in range(1000):
+            self.step()
+            if self.mon.ready:
+                return
+        raise AssertionError("never settled")
+
+    def armed(self):
+        self.settle()
+        problems = self.core.arm()
+        assert not problems, problems
+        s = self.step()
+        assert s.state == ARMED and s.u == (0.1, 0.2), s
+        return self
+
+
+class TestCalib(unittest.TestCase):
+    def test_accel_full_circle_sweep(self):
+        c = calib()
+        for i in range(-1799, 1800):
+            deg = i / 10
+            th = math.radians(deg)
+            got = accel_theta_deg(-16384 * math.sin(th), -16384 * math.cos(th), c)
+            self.assertAlmostEqual(got, deg, places=6)
+
+    def test_accel_offset_scale_and_theta0(self):
+        c = calib(theta0_deg=1.5, ax_offset_lsb=200, az_offset_lsb=-1400,
+                  ax_lsb_per_g=16000, az_lsb_per_g=16800)
+        for deg in range(-170, 171):
+            th = math.radians(deg + 1.5)
+            got = accel_theta_deg(200 - 16000 * math.sin(th), -1400 - 16800 * math.cos(th), c)
+            self.assertAlmostEqual(got, deg, places=6)
+
+    def test_theta0_wraps(self):
+        got = accel_theta_deg(0, 16384, calib(theta0_deg=-10))  # 180 deg + 10
+        self.assertAlmostEqual(abs(got), 170.0, places=6)
+
+    def test_gyro_every_int16(self):
+        c, prev = calib(), None
+        for gy in range(-32768, 32768):
+            rate = gyro_theta_rate_dps(gy, c)
+            self.assertAlmostEqual(rate, -(gy + 22) / 131.0, places=9)
+            if prev is not None:
+                self.assertLess(rate, prev)
+            prev = rate
+
+    def test_signs_match_recorded_tilts(self):
+        # 1 s means from logs/runs/2026-11-30-imu-tilt-sign/tilt_sign.csv
+        c = calib()
+        self.assertGreater(accel_theta_deg(-4410, -17101, c), accel_theta_deg(20, -17818, c) + 10)
+        self.assertGreater(gyro_theta_rate_dps(-431, c), 0)  # t=21 s, leaning forward
+        self.assertLess(gyro_theta_rate_dps(595, c), 0)      # t=37 s, coming back
+
+    def test_load_refuses_unmeasured_or_bad_files(self):
+        bad = [{**CAL, "theta0_deg": None}, {**CAL, "tau_s": 0}, {**CAL, "source": " "},
+               {**CAL, "gyro_lsb_per_dps": -131}, {**CAL, "gy_bias_lsb": float("nan")},
+               {**CAL, "az_lsb_per_g": True}, {**CAL, "typo": 1},
+               {k: v for k, v in CAL.items() if k != "gy_bias_lsb"}, [1]]
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "c.json")
+            with self.assertRaises(CalibError):
+                load_calib(path)
+            for data in bad:
+                with open(path, "w") as f:
+                    json.dump(data, f)
+                with self.subTest(data=data), self.assertRaises(CalibError):
+                    load_calib(path)
+            with open(path, "w") as f:
+                json.dump(CAL, f)
+            self.assertEqual(load_calib(path), calib())
+
+
+class TestFilterAndDrive(unittest.TestCase):
+    def test_filter_start_step_and_reset(self):
+        f = ComplementaryFilter(0.5)
+        self.assertEqual(f.update(5.0, 100.0, 0.0), 5.0)  # starts from the accelerometer
+        a = 0.5 / 0.505
+        self.assertAlmostEqual(f.update(0.0, 10.0, DT), a * 5.05)
+        with self.assertRaises(ValueError):
+            f.update(0.0, 0.0, 0.0)
+        f.reset()
+        self.assertEqual(f.update(-3.0, 0.0, 0.0), -3.0)
+
+    def test_filter_uses_measured_dt_and_converges(self):
+        f = ComplementaryFilter(0.5)
+        f.update(0.0, 0.0, 0.0)
+        self.assertAlmostEqual(f.update(0.0, 10.0, 0.1), (0.5 / 0.6) * 1.0)
+        for _ in range(2000):
+            f.update(7.0, 0.0, DT)
+        self.assertAlmostEqual(f.theta, 7.0, places=3)
+
+    def test_null_drive_clips_and_rejects_nan(self):
+        d = NullDrive()
+        self.assertEqual(d.write(5.0, -5.0), (MOTOR_MAX_DUTY, -MOTOR_MAX_DUTY))
+        self.assertEqual(d.clipped, 1)
+        with self.assertRaises(ValueError):
+            d.write(float("nan"), 0.0)
+        self.assertEqual(d.last, (0.0, 0.0))
+
+
+class TestSettling(unittest.TestCase):
+    def test_needs_min_time_and_full_window(self):
+        r = Rig()
+        min_ticks = round(im.SETTLE_MIN_S / DT)
+        r.step(min_ticks - 1)
+        self.assertEqual(len(r.mon._window), 0)
+        r.settle()
+        elapsed = r.now - 100.0
+        self.assertGreaterEqual(elapsed, im.SETTLE_MIN_S + (im.SETTLE_WINDOW - 2) * DT)
+
+    def test_startup_zeros_delay_but_do_not_latch(self):
+        r = Rig()
+        r.fake.mode = "zero"
+        s = r.step(5)
+        self.assertFalse(s.reading.valid)
+        self.assertFalse(r.mon.faulted)
+        r.fake.mode = "ok"
+        r.settle()
+
+    def test_zeros_past_min_time_latch(self):
+        r = Rig()
+        r.fake.mode = "zero"
+        r.step(round(im.SETTLE_MIN_S / DT) + 2)
+        self.assertTrue(r.mon.faulted)
+
+    def test_moving_gyro_never_becomes_ready(self):
+        r = Rig()
+        for i in range(600):
+            r.fake.gy_extra = 2 * im.SETTLE_GYRO_PP * (i % 2)
+            r.step()
+            self.assertFalse(r.mon.ready)
+        self.assertIn("IMU not settled", r.core.arm())
+
+    def test_config_error_leaves_monitor_unusable(self):
+        fake = FakeImu()
+        fake.config_error = True
+        mon = im.ImuMonitor(fake)
+        with self.assertRaises(im.ImuConfigError):
+            mon.start(0.0)
+        self.assertTrue(mon.faulted)
+
+    def test_device_readback_mismatch_is_refused(self):
+        class Bus:
+            def __init__(self, bad=None):
+                self.regs, self.bad = {0x75: 0x68}, bad
+
+            def write_byte_data(self, addr, reg, v):
+                self.regs[reg] = v
+
+            def read_byte_data(self, addr, reg):
+                return 0x18 if reg == self.bad else self.regs[reg]
+
+        self.assertEqual(len(im.Mpu6050Device(Bus()).configure()), len(im.CONFIG))
+        with self.assertRaises(im.ImuConfigError):
+            im.Mpu6050Device(Bus(bad=0x1B)).configure()
+
+
+class TestArmAndFaults(unittest.TestCase):
+    def assert_latched(self, r, reason):
+        self.assertEqual((r.core.state, r.core.fault), (FAULT, reason))
+        self.assertEqual(r.drive.last, (0.0, 0.0))
+        writes = r.drive.writes
+        # The sensor is healthy again, but nothing may restart by itself
+        r.fake.mode, r.fake.power, r.fake.gy_extra, r.fake.theta_deg = "ok", 0x00, 0, 0.0
+        s = r.step(500)
+        self.assertEqual((s.state, s.u, r.drive.writes), (FAULT, (0.0, 0.0), writes))
+
+    def assert_rearm_needs_prepare_settle_arm(self, r):
+        self.assertTrue(r.core.arm())  # refused: the IMU fault is latched
+        r.core.prepare(r.now)
+        self.assertTrue(r.core.arm())  # refused: not settled yet
+        r.settle()
+        self.assertEqual(r.step(5).state, FAULT)  # settled is still not armed
+        self.assertEqual(r.core.arm(), [])
+        self.assertEqual(r.step().u, (0.1, 0.2))
+
+    def test_i2c_failure_stops_on_that_tick_without_old_values(self):
+        r = Rig().armed()
+        r.fake.mode = "i2c"
+        s = r.step()
+        self.assertIsNone(s.reading.raw)
+        self.assertEqual((s.theta_deg, s.gyro_dps, s.theta_acc_deg), (None, None, None))
+        self.assertEqual((s.reading.valid, s.u, s.state), (False, (0.0, 0.0), FAULT))
+        self.assertEqual(r.mon.counts["i2c"], 1)
+        self.assert_latched(r, "i2c")
+        self.assert_rearm_needs_prepare_settle_arm(r)
+
+    def test_all_zero_stops_on_that_tick(self):
+        r = Rig().armed()
+        r.fake.mode = "zero"
+        s = r.step()
+        self.assertEqual((s.u, s.state), ((0.0, 0.0), FAULT))
+        self.assert_latched(r, "all_zero")
+        self.assert_rearm_needs_prepare_settle_arm(r)
+
+    def test_frozen_values_stop(self):
+        r = Rig().armed()
+        r.fake.mode = "frozen"
+        s = r.step(im.FROZEN_RUN)
+        self.assertEqual((s.u, s.state), ((0.0, 0.0), FAULT))
+        self.assert_latched(r, "frozen")
+        self.assert_rearm_needs_prepare_settle_arm(r)
+
+    def test_sleep_bit_detected_within_check_interval(self):
+        r = Rig().armed()
+        r.fake.power = 0x40
+        r.step(im.REG_CHECK_EVERY)
+        self.assert_latched(r, "register")
+        self.assert_rearm_needs_prepare_settle_arm(r)
+
+    def test_gyro_saturation_both_ends(self):
+        for extra in (32767 + 22 + 10, -32768 + 22 - 10):
+            with self.subTest(extra=extra):
+                r = Rig().armed()
+                raw = r.fake.read_raw
+
+                def saturated(extra=extra):
+                    s = raw()
+                    s.gy = 32767 if extra > 0 else -32768
+                    return s
+
+                r.fake.read_raw = saturated
+                self.assertEqual(r.step().state, FAULT)
+                r.fake.read_raw = raw
+                self.assert_latched(r, "gyro_sat")
+
+    def test_fall_cutoff_both_directions_and_rearm(self):
+        for sign in (1, -1):
+            with self.subTest(sign=sign):
+                r = Rig(cal=calib(tau_s=0.001)).armed()
+                r.fake.theta_deg = sign * (FALL_ANGLE_DEG - 1)
+                self.assertEqual(r.step(20).state, ARMED)
+                r.fake.theta_deg = sign * (FALL_ANGLE_DEG + 1)
+                s = r.step(20)
+                self.assertEqual((s.state, s.fault, s.u), (FAULT, "fall", (0.0, 0.0)))
+                self.assertTrue(r.core.arm())  # still tilted too far
+                self.assert_latched(r, "fall")
+                self.assertEqual(r.core.arm(), [])
+
+    def test_bad_command_stops(self):
+        out = [(0.1, 0.2)]
+        r = Rig(controller=lambda th, rate: out[0]).armed()
+        out[0] = (float("nan"), 0.1)
+        s = r.step()
+        self.assertEqual((s.state, s.fault, s.u), (FAULT, "bad_command", (0.0, 0.0)))
+
+    def test_no_calibration_means_no_tilt_and_no_arming(self):
+        r = Rig(use_calib=False)
+        r.settle()
+        s = r.step()
+        self.assertTrue(s.reading.valid)
+        self.assertIsNone(s.theta_deg)
+        self.assertIn("no measured calibration", r.core.arm())
+        self.assertEqual((r.core.state, r.step().u), (DISARMED, (0.0, 0.0)))
+
+    def test_prepare_while_armed_stops(self):
+        r = Rig().armed()
+        r.core.prepare(r.now)
+        self.assertEqual((r.core.state, r.core.fault, r.drive.last), (FAULT, "restart", (0.0, 0.0)))
+
+
+class TestPiLoop(unittest.TestCase):
+    def run_loop(self, *extra, with_calib=True, fake=None):
+        with tempfile.TemporaryDirectory() as d:
+            cpath = os.path.join(d, "calib.json")
+            if with_calib:
+                with open(cpath, "w") as f:
+                    json.dump(CAL, f)
+            out = os.path.join(d, "run")
+            a = pi_loop.build_parser().parse_args(
+                ["--out", out, "--duration", "1.5", "--calib", cpath, *extra])
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = pi_loop.run(a, fake or FakeImu())
+            if not os.path.exists(out + ".csv"):
+                return code, [], {}, buf.getvalue()
+            with open(out + ".csv") as f:
+                rows = list(csv.DictReader(f))
+            with open(out + "-meta.json") as f:
+                meta = json.load(f)
+            with redirect_stdout(buf):
+                self.assertEqual(pi_loop.run(a, FakeImu()), 1)  # never overwrites a run
+            return code, rows, meta, buf.getvalue()
+
+    def test_armed_run_logs_every_tick(self):
+        code, rows, meta, text = self.run_loop("--arm")
+        self.assertEqual(code, 0, text)
+        self.assertEqual([int(r["tick"]) for r in rows], list(range(300)))
+        self.assertEqual(rows[-1]["state"], ARMED)
+        self.assertGreater(meta["summary"]["drive_writes"], 0)
+        self.assertNotEqual(rows[-1]["theta_deg"], "")
+
+    def test_injected_i2c_failure_faults_and_leaves_blanks(self):
+        code, rows, meta, text = self.run_loop("--arm", "--inject-i2c-at", "1.2")
+        self.assertEqual(code, 0, text)
+        bad = rows[240]
+        self.assertEqual((bad["imu_fault"], bad["state"], bad["ax"], bad["theta_deg"], bad["gyro_dps"]),
+                         ("i2c", FAULT, "", "", ""))
+        self.assertEqual(rows[239]["state"], ARMED)
+        for r in rows[240:]:
+            self.assertEqual((r["state"], float(r["u_l"]), float(r["u_r"]), r["theta_deg"], r["i2c_err"]),
+                             (FAULT, 0.0, 0.0, "", "1"))
+
+    def test_no_calibration_logs_raw_but_refuses_arm(self):
+        code, rows, meta, text = self.run_loop(with_calib=False)
+        self.assertEqual(code, 0, text)
+        self.assertNotEqual(rows[-1]["ax"], "")
+        self.assertEqual(rows[-1]["theta_deg"], "")
+        code, rows, _, _ = self.run_loop("--arm", with_calib=False)
+        self.assertEqual((code, rows), (1, []))
+
+    def test_dead_sensor_fails_the_run(self):
+        fake = FakeImu()
+        fake.mode = "zero"
+        code, _, _, text = self.run_loop(fake=fake)
+        self.assertEqual(code, 1)
+        self.assertIn("never produced a valid reading", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
