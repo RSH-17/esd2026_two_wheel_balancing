@@ -1,0 +1,11 @@
+{
+  "theta0_deg": 0.803,
+  "gy_bias_lsb": -20.27,
+  "gyro_lsb_per_dps": 131.0,
+  "ax_offset_lsb": 405.2,
+  "az_offset_lsb": -1215.6,
+  "ax_lsb_per_g": 16561.5,
+  "az_lsb_per_g": 16559.8,
+  "tau_s": 1.0,
+  "source": "2026-11-30, logs/experiments/: gy bias, accel offset/scale = 2026-11-30-imu-calib-bias-accel.md; gyro scale = nominal 131 kept after 2026-11-30-imu-gyro-vs-accel.md; theta0 = 2026-11-30-imu-theta0.md (relative to the frame face, may differ from the balance angle); tau = 2026-11-30-imu-filter-tau.md (PROVISIONAL, chosen without motors, measure again with motors on)"
+}
