@@ -1,0 +1,102 @@
+{
+  "started": "2026-11-30 06:34:34 KST",
+  "args": {
+    "out": "logs/runs/2026-11-30-loop-claude-onoff/off-3",
+    "duration": 60.0,
+    "rate": 200.0,
+    "calib": "src/sensing/imu_calib.json",
+    "arm": true,
+    "pause_at": null,
+    "pause_ms": 100.0,
+    "inject_i2c_at": null
+  },
+  "argv": [
+    "/home/ryu/esd2026_two_wheel_balancing/src/control/pi_loop.py",
+    "--duration",
+    "60",
+    "--arm",
+    "--out",
+    "logs/runs/2026-11-30-loop-claude-onoff/off-3"
+  ],
+  "applied": {
+    "rate_hz": 200.0,
+    "drive": "NullDrive",
+    "controller": "zero",
+    "motor_max_duty": 0.6,
+    "fall_angle_deg": 35.0,
+    "imu_registers_readback": {
+      "0x6B": "0x00",
+      "0x19": "0x00",
+      "0x1A": "0x00",
+      "0x1B": "0x00",
+      "0x1C": "0x00"
+    },
+    "i2c_clock_hz": 100000,
+    "calib": {
+      "theta0_deg": 0.803,
+      "gy_bias_lsb": -20.27,
+      "gyro_lsb_per_dps": 131.0,
+      "ax_offset_lsb": 405.2,
+      "az_offset_lsb": -1215.6,
+      "ax_lsb_per_g": 16561.5,
+      "az_lsb_per_g": 16559.8,
+      "tau_s": 1.0,
+      "source": "2026-11-30, logs/experiments/: gy bias, accel offset/scale = 2026-11-30-imu-calib-bias-accel.md; gyro scale = nominal 131 kept after 2026-11-30-imu-gyro-vs-accel.md; theta0 = 2026-11-30-imu-theta0.md (relative to the frame face, may differ from the balance angle); tau = 2026-11-30-imu-filter-tau.md (PROVISIONAL, chosen without motors, measure again with motors on)"
+    },
+    "calib_note": "",
+    "settle": {
+      "min_s": 0.2,
+      "window": 100,
+      "gyro_pp_lsb": 200
+    },
+    "frozen_run": 3,
+    "reg_check_every": 20,
+    "python": "3.12.3",
+    "kernel": "6.8.0-1068-raspi",
+    "cpu_governor": "ondemand",
+    "vbat": null,
+    "i2c_bus": 1
+  },
+  "summary": {
+    "ticks": 12000,
+    "rows_written": 12000,
+    "overruns": 0,
+    "dt_ms": {
+      "mean": 5.000009761813485,
+      "sd": 0.00995193879173374,
+      "p99": 5.026731,
+      "max": 5.086249
+    },
+    "work_us": {
+      "mean": 1841.2385683333334,
+      "sd": 115.39909976591454,
+      "p99": 2346.719,
+      "max": 2521.291
+    },
+    "step_us": {
+      "mean": 1831.8711668333333,
+      "sd": 115.28527309804579,
+      "p99": 2336.997,
+      "max": 2508.569
+    },
+    "valid_ticks": 11862,
+    "theta_ticks": 11862,
+    "first_ready_tick": 138,
+    "imu_fault_counts": {
+      "i2c": 0,
+      "all_zero": 0,
+      "frozen": 0,
+      "gyro_sat": 0,
+      "register": 0
+    },
+    "injected_i2c": 0,
+    "pauses": 0,
+    "armed_tick": 138,
+    "fault_tick": null,
+    "arm_problems": [],
+    "final_state": "ARMED",
+    "final_fault": "",
+    "drive_writes": 11861,
+    "drive_clipped": 0
+  }
+}

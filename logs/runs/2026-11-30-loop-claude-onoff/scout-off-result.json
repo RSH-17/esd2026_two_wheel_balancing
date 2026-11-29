@@ -1,0 +1,35 @@
+{
+  "name": "scout-off",
+  "condition": "off",
+  "confirmed": "2026-11-30 06:23:12 KST",
+  "questions": [
+    "Robot is held upright by the bookends; nobody touches it or its cable",
+    "Front (sensor +X) is marked on the robot",
+    "No other program reads the sensor",
+    "Motor power is NOT connected",
+    "If Claude Code is on: it is idle, and no prompt will be sent during the run"
+  ],
+  "started": "2026-11-30 06:23:42 KST",
+  "settle_s": 30,
+  "pi_loop": 0,
+  "check_log": 0,
+  "judge": 0,
+  "check_log_output": "PASS  logs/runs/2026-11-30-loop-claude-onoff/scout-off.csv: n=12000 duration=59.995s expected=12000 mean_rate=200.00Hz max_gap=5.1ms tick=yes\n",
+  "judge_output": "PASS  logs/runs/2026-11-30-loop-claude-onoff/scout-off.csv {\"theta_mean\": -0.3016, \"theta_sd\": 0.0109, \"theta_n\": 10000, \"dt_ms\": {\"mean\": 5.000009121593466, \"sd\": 0.009864495346679927, \"p99\": 5.02694, \"max\": 5.079106}, \"work_us\": {\"mean\": 1839.9668555833334, \"sd\": 126.87195910168538, \"p99\": 2396.814, \"max\": 2512.961}, \"overruns\": 0, \"first_ready_tick\": 138, \"armed_tick\": 138}\n",
+  "condition_ok": true,
+  "claude_pids_before": [],
+  "claude_pids_after": [],
+  "claude_cpu_s": 0,
+  "load_before": [
+    0.1796875,
+    0.4365234375,
+    0.40576171875
+  ],
+  "load_after": [
+    0.38720703125,
+    0.4482421875,
+    0.41162109375
+  ],
+  "git_head": "25e88f7",
+  "git_changes_in_code": ""
+}
