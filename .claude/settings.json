@@ -5,9 +5,20 @@
         "hooks": [
           {
             "type": "command",
-            "command": "echo \"session_start_time: $(date +\"%Y-%m-%d %H:%M\")\"; echo; echo \"git pull:\"; git pull 2>&1; exit 0",
+            "command": "echo \"session_start_time: $(date +\"%Y-%m-%d %H:%M %Z\")\"; echo; echo \"git pull:\"; git pull 2>&1; exit 0",
             "timeout": 30,
             "statusMessage": "세션 시작 시각 실측 및 git pull 실행 중..."
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"prompt_time: $(date +\"%Y-%m-%d %H:%M %Z\")\"; exit 0",
+            "timeout": 5
           }
         ]
       }
