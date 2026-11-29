@@ -12,6 +12,9 @@ SERVO_MIN_DEG = -10.0   # e.g. measured linkage clearance minus margin
 SERVO_MAX_DEG = 10.0
 MOTOR_MAX_DUTY = 0.6    # fraction of full PWM duty for first runs; raise only after an approved plan
 
+# Fall cut-off: output goes to 0 beyond this tilt (AGENTS.md section 8-B)
+FALL_ANGLE_DEG = 35.0
+
 # Seconds a command may sit at a limit before the output returns to neutral (stall guard)
 STALL_TIMEOUT_S = 2.0
 
