@@ -1,43 +1,38 @@
-# Handoff: 모터 첫 구동 — M0 · M0q 통과, M1 탐색 무효 (대응은 가정대로 · 부호 반대) — 다음은 충전 후 M2
+# Handoff: M2 대응 확정 · 부호 반전 · PD 실제 구동 `pi_loop` · B1 (바퀴를 띄운 PD) 3/3 보고 — 다음은 B1 승인 후 B2 (끈)
 
-**Last session close**: 2026-12-12 11:38 (Pi, 종료 커밋은 이 파일과 함께 생성됨)
-**상태**: `tools/motor_open_loop.py` 로 바퀴를 띄운 열린 루프 시험 중. MDD3A 연결 완료, 모터 첫 구동함. **`pi_loop` 는 아직 `NullDrive`.** 시연 12-15 (남은 일 3 일)
+**Last session close**: 2026-12-13 05:53 (Pi, 종료 커밋은 이 파일과 함께 생성됨)
+**상태**: `pi_loop --drive lgpio` 가 PD 로 모터를 구동함 (u > 0 = 앞). 바닥에서는 아직 한 번도 실행하지 않음. 시연 12-15 (남은 일 약 2.7 일). 배터리 11.32 V (Pi 가 같은 배터리를 계속 씀)
 
 ## 세션 시작의 순서
 1. `session_start_time:` · `prompt_time:` 에 `KST` 확인. 없으면 직접 `date` · `git pull` (§1-1)
-2. `git log --oneline e403a65..HEAD` 로 커밋을 **전부** 확인함 (이 세션 약 22 개)
-3. 이 파일 · `docs/meeting-notes/2026-12-12-1037-motor-open-loop-m0-m1.md` · `logs/experiments/2026-12-12-motor-open-loop.md` (1-1 절 포함) 정독 → 아래 시퀀스를 계획으로 보고 → 승인 후 착수
+2. `git log --oneline d3b2ee2..HEAD` 로 커밋을 **전부** 확인함 (이 세션 약 30 개)
+3. 이 파일 · `docs/meeting-notes/2026-12-13-0403-m2-sign-b0-b1.md` · `logs/experiments/2026-12-13-balance-b1.md` 정독 → 아래 시퀀스를 계획으로 보고 → 승인 후 착수
 
 ## 다음 작업 시퀀스 (단일)
-1. 류시현이 12-12 10:37 회의록 · 실험 기록을 검토하고 `ai-usage.md` 검토 범위를 채움
-2. 류시현이 충전기가 셀별 밸런스 충전인지 확인한 뒤, 지켜보며 충전함 (3S · BMS 없음)
-3. M2 `ramp-1` · `ramp-2` · `ramp-3` (0 → 0.06, 0.005 간격, 2.0 s, **로봇 기준 L · R**). 전압은 MDD3A `VB+`–`VB-` 에서 런 전후. `check_log` 기준은 바꾸지 않음. 다시 VOID 가 나면 지연 원인 추적을 따로 계획함
-4. M3 `speed-scout` → `speed-1..3` (녹화, 테이프 표시, 1.0–4.0 s 계수)
-5. 부호 반전 (u > 0 → 앞) 방법을 정하고, 각도 루프 첫 실행 계획 (낮은 이득 · 35° 차단 시험 · 감시 프로세스) 을 보고함
+1. 류시현이 12-13 04:03 회의록과 `ai-usage.md` 검토 범위를 채움
+2. 류시현이 B1 판정 (Q1 방향 · Q2 35° 차단, 유효 `b1-5` · `b1-7` · `b1-8` 3/3) 을 승인 → 에이전트가 B1 실험 기록에 `b1-4..8` 실행 기록 · 결과 · 판정을 씀
+3. B2 계획 (회의록 [05:52]) 승인 → `logs/experiments/2026-12-13-balance-b2.md` 사전등재: 바닥 · 주변 2 m · 끈은 약 45° 에서 걸리게 (35° 차단이 먼저) · 받침대에서 IMU 안정 → 바닥에서 손으로 수직 → Enter arm → 손을 뗌 · `--tilt-plan none --duration 15 --setup tether` · Kd 0 으로 Kp 0.02 → 0.03 → 0.045 → 0.07 → 0.1 (각 n = 1)
+4. B2 실행 (류시현) · 런마다 결과 보고. 출력 상한 0.3 에 자주 닿으면 상한 변경을 따로 계획함
+5. 흔들리기 시작하면 Kd 추가 계획 → 확증 · 시연 준비. M3 (명령 대 속도) 는 그 뒤
 
 ## 핵심 진입점
-- 도구: `tools/motor_open_loop.py` (`ramp` · `speed`, 감시 프로세스 아래로 스스로 재실행, `q` = 비상 정지) · 시험 `tests/test_motor_open_loop.py`
-- 실행 예: `python3 tools/motor_open_loop.py ramp ramp-1 --switch on`
-- 결과: `logs/runs/2026-12-12-motor-open-loop/<이름>.csv` · `-meta.json` · `-sup.json`. 같은 이름은 덮어쓰지 않음
-- 드라이버 · 감시: `src/control/drive.py` · `src/control/supervisor.py`
+- B1 실행 예: `python3 -m src.control.pi_loop --drive lgpio --switch on --setup stand --kp 0.02 \` `--duration 90 --probe-pin 16 --out logs/runs/2026-12-13-balance-b1/<이름>`
+- 코드: `src/control/pi_loop.py` (실제 구동 · Enter 두 번 · 비상 정지) · `balance_core.py` (`PDController`) · `drive.py` (`MOTOR_SIGN`) · `tilt_guide.py`
+- 시험: `tests/test_balance_b0.py` 외 전체 96/96 (`python3 -m unittest tests.test_balance_b0 tests.test_drive tests.test_motor_open_loop tests.test_supervisor tests.test_imu_stage1 tests.test_serial_link`)
 
 ## 확정 (재론 불요)
-- 배선: GPIO12 → M1A, 13 → M1B, 18 → M2A, 19 → M2B, 물리 핀 34 → GND, `5VO` 미연결 (11:20 경 연결, 류시현)
-- M0 (`m0-3`) · M0q (`m0-abort`) 통과: 도구 · 하트비트 · `q` 정지 · 감시 프로세스 LOW (단 MDD3A 미연결 상태)
-- L · R 은 로봇 기준 (`m1-scout` 만 관찰자 기준) — 류시현 11:30
-- M2 램프 변경 (11:36) · 충전 후 M2 · M3 (11:38) — 류시현
-- 이전 확정 유지: 퓨즈 없이 시연까지 예외 · 3S 18650 BMS 없음 · MDD3A (EN 없음, LOW/LOW 브레이크) · AI trailer 없음 · 감시 프로세스 S1–S3 확증
+- M2: `u_l` → 왼쪽 · `u_r` → 오른쪽, A 핀 구동 = 뒤 (3/3) → `MOTOR_SIGN = (-1, -1)` 로 u > 0 = 앞 (sign-check 통과) — 류시현 04:46 · 04:48
+- 데드존: 무부하 · 명령 듀티 0.005 이하 (분해 안 됨). M3 는 각도 루프 뒤 — 류시현 04:23
+- 전원: 배터리 → buck → Pi, 별도 선 → 손 스위치 → MDD3A (스위치는 모터 전원만) — 류시현 04:10. 충전기는 일반 (밸런스 없음). 셀 4.07 · 4.08 · 4.05 V (04:12)
+- 점퍼: GPIO13 → 1 kΩ → GPIO16 (MDD3A M1B 연결 유지) — 류시현 05:15
+- 이전 확정 유지: 퓨즈 없이 시연까지 예외 · 3S BMS 없음 · MDD3A LOW/LOW 브레이크 · AI trailer 없음 · 감시 프로세스 S1–S3
 
-## 탐색에서 본 것 (`m1-scout`, 무효 · 결론에 쓰지 않음)
-- `u_l` → 로봇 왼쪽, `u_r` → 로봇 오른쪽. **두 바퀴 모두 u > 0 이 뒤로** 미는 방향
-- 무부하에서 0.02 부터 회전 (류시현 관찰), 내릴 때 명령 0 이 된 뒤 정지. VOID: 8.5 ms 간격 1 회
-
-## 안전 (모터 시험 전에 반드시 읽음)
-- 단락을 끊을 장치 없음 (퓨즈 · BMS · 전류 제한 없음). 시작 조건: 피복 · 단자 점검, 불연 바닥, 상시 감시, 이상 시 `q` → 스위치 OFF, 끝나면 배터리 분리
-- 구동은 감시 프로세스 아래에서만 (도구가 강제함). 감시 프로세스 · OS 멈춤은 손 스위치뿐
-- 저전압 차단 팩 9.9 V (가정). 충전은 사람이 지켜볼 때만
+## 안전 (구동 전에 반드시 읽음)
+- 단락을 끊을 장치 없음. 시작 조건 · 이상 시 `q` → 손 스위치 OFF · 끝나면 배터리 분리
+- 구동은 감시 프로세스 아래에서만 (도구가 강제). 35° 차단은 B1 에서 핀 신호로 확인됨
+- 저전압 차단 9.9 V (가정). 충전은 사람이 지켜볼 때만, 충전 후 셀별 전압을 잼
 
 ## 미결 (결정할 사람: 류시현)
-- 부호 반전 방법 (A · B 핀 배정 교체 / 명령 부호) · 충전기 방식
-- 원인 미확인: `m1-scout` 8.5 ms 간격 · 전압 10.03 → 10.6 V · 재개 훅 시각 11:15 와 부팅 11:20:04
-- 이전부터: T1 듀티 편향 · T5 가끔 20 ms · 하트비트 50 ms 가정 · ROS 2 필수 여부 · 엔코더 없이 위치 drift · 규칙 개정 후보 (12-12 6 건 + 이전) · 비어 있는 검토 기록
+- B1 판정 승인 · B2 계획 승인 · 충전기 라벨 (출력 전압 · 전류)
+- 원인 미확인: 0.005 에서 회전 · 모터 런의 1 회성 tick 지연 (8.5 · 7.6 ms) · 프로브 HIGH 비율 (앨리어싱 가설)
+- 이전부터: T1 듀티 편향 · 하트비트 50 ms 가정 · ROS 2 필수 여부 · 엔코더 없이 위치 drift · 규칙 개정 후보 (12-13 3 건 + 이전) · 비어 있는 검토 기록
