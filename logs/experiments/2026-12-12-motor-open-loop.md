@@ -66,7 +66,7 @@
 | `m0-abort` | M0q | 11:12:47–11:12:59 | `.../m0-abort*` (`f6aeb71`) | − → − | `PASS  logs/runs/2026-12-12-motor-open-loop/m0-abort.csv: n=2255 duration=11.270s expected=2255 mean_rate=200.00Hz max_gap=5.2ms tick=yes` | `child exited`, rc 1, 4/4 LOW (감지 후 0.336 ms), 정지 후 종료까지 164.5 ms |
 
 - **`m0` 무효**: 종료 코드 1 (`q` 로 중단) · u_l+ 표시 20 / 1, 나머지 3 단계 미실행으로 판정 기준 2 개를 만족하지 못함. 첫 표시 (tick 2957, 0.14) 뒤 tick 4729–5988 (0.26–0.34) 에 빈 Enter 18 회, 0.40 · 0.38 에서 `none` 2 회가 표시로 기록됨. 연속 입력의 이유는 확인하지 않음. 도구가 현재 단계 · 듀티를 출력하지 않고 구동 중의 글자 입력도 표시로 받는 설계 결함을 확인함 → 단계 표시를 출력하고 빈 Enter 만 표시로 받도록 고친 뒤 `m0-2` 로 다시 실행함 (류시현 승인 11:03). 이 런의 `q` 는 M0q 로 세지 않음
-| `m1-scout` | M1 | 11:25:47–11:33:40 | `.../m1-scout*` (`e61be97`) | 10.6 → 10.38 (류시현 입력. 11:21 대화에서는 10.03 V 라고 함, 측정 시점 미확인) | `VOID  logs/runs/2026-12-12-motor-open-loop/m1-scout.csv: n=94564 duration=472.815s expected=94564 mean_rate=200.00Hz max_gap=8.5ms tick=yes` / `- largest gap 8.5 ms after row 84200 (limit 7.5 ms)` | `child exited`, rc 0, 4/4 LOW (감지 후 0.372 ms) |
+| `m1-scout` | M1 | 11:25:47–11:33:40 | `.../m1-scout*` (`e61be97`) | 10.6 → 10.38 (류시현 입력. 11:21 대화의 10.03 V 와 두 값 모두 스위치 ON 상태에서 잼 — 류시현 11:37. 4 분 사이 0.57 V 차이의 원인은 미확인) | `VOID  logs/runs/2026-12-12-motor-open-loop/m1-scout.csv: n=94564 duration=472.815s expected=94564 mean_rate=200.00Hz max_gap=8.5ms tick=yes` / `- largest gap 8.5 ms after row 84200 (limit 7.5 ms)` | `child exited`, rc 0, 4/4 LOW (감지 후 0.372 ms) |
 
 - **`m1-scout` 무효 (§4-5)**: tick 84200 (u_r− 내리는 중, 듀티 0.16) 에서 간격 8.52 ms, 다음 두 tick 이 2.59 · 3.89 ms 로 따라잡음. 그 밖에 6 ms 초과는 질문 대기 중 2 회 (6.58 · 6.55 ms). IMU 오류 0. 원인 미확인
 - **`m1-scout` 관찰 (탐색, 무효 런, 결론에 쓰지 않음)**: L · R 은 관찰자 기준이므로 로봇 기준으로 바꿔 적음
