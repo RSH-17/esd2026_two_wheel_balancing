@@ -1,0 +1,35 @@
+{
+ "child_pid": 3692,
+ "argv": [
+  "/usr/bin/python3",
+  "-m",
+  "src.control.pi_loop",
+  "--drive",
+  "lgpio",
+  "--switch",
+  "on",
+  "--setup",
+  "stand",
+  "--kp",
+  "0.02",
+  "--duration",
+  "90",
+  "--probe-pin",
+  "16",
+  "--out",
+  "logs/runs/2026-12-13-balance-b1/b1-3"
+ ],
+ "heartbeats": 16364,
+ "stops": 1,
+ "stop_to_exit_ms": 513.873808,
+ "cause": "child exited",
+ "child_returncode": 1,
+ "low": {
+  "12": true,
+  "13": true,
+  "18": true,
+  "19": true
+ },
+ "detect_to_low_ms": 0.38759,
+ "reap_to_low_ms": 0.275183
+}
