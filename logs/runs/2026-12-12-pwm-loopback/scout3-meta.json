@@ -1,0 +1,48 @@
+{
+ "name": "scout3",
+ "start": "2026-12-12 09:38:31 KST",
+ "confirm": [
+  {
+   "q": "MDD3A inputs are disconnected from GPIO 12/13/18/19",
+   "a": "y",
+   "time": "2026-12-12 09:38:30 KST"
+  },
+  {
+   "q": "motor battery is disconnected",
+   "a": "y",
+   "time": "2026-12-12 09:38:31 KST"
+  },
+  {
+   "q": "one 1 kOhm resistor in series on each of the 4 loopback lines",
+   "a": "y",
+   "time": "2026-12-12 09:38:31 KST"
+  },
+  {
+   "q": "nothing else is connected to GPIO 5/6/16/26",
+   "a": "y",
+   "time": "2026-12-12 09:38:31 KST"
+  },
+  {
+   "q": "no other program is using these GPIO pins",
+   "a": "y",
+   "time": "2026-12-12 09:38:31 KST"
+  }
+ ],
+ "git": {
+  "sha": "53fb41f",
+  "dirty": true
+ },
+ "lgpio_module_version": "lgpio.py_0.2.0.0",
+ "kernel": "6.8.0-1068-raspi",
+ "pwm_freq_hz": 1000,
+ "motor_max_duty": 0.6,
+ "loop_hz": 200,
+ "loop_map": {
+  "12": 5,
+  "13": 6,
+  "18": 16,
+  "19": 26
+ },
+ "vbat": "n/a (no battery connected)",
+ "end": "2026-12-12 09:39:45 KST"
+}
