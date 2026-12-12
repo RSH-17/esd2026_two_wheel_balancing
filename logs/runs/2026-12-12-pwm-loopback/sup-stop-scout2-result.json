@@ -1,0 +1,240 @@
+{
+ "summary": {
+  "S": "10/10",
+  "final_high": "0/10",
+  "premise_pwm_seen": true,
+  "complete": true
+ },
+ "detail": [
+  {
+   "trial": 0,
+   "pre_high": 666,
+   "last_high_ms": 51.719612,
+   "final": 0,
+   "high_frac": 0.09750417193889714,
+   "n": 54531,
+   "max_gap_us": 144.349,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.751884,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 1,
+   "pre_high": 662,
+   "last_high_ms": 0.042055,
+   "final": 0,
+   "high_frac": 1.8184793875361422e-05,
+   "n": 54991,
+   "max_gap_us": 144.942,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.571186,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 2,
+   "pre_high": 683,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54750,
+   "max_gap_us": 85.166,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.977306,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 3,
+   "pre_high": 749,
+   "last_high_ms": 52.712504,
+   "final": 0,
+   "high_frac": 0.09780668196888549,
+   "n": 54894,
+   "max_gap_us": 162.053,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.880529,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 4,
+   "pre_high": 685,
+   "last_high_ms": 52.440156,
+   "final": 0,
+   "high_frac": 0.09885840983636597,
+   "n": 54573,
+   "max_gap_us": 156.702,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.787327,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 5,
+   "pre_high": 693,
+   "last_high_ms": 52.626209,
+   "final": 0,
+   "high_frac": 0.09907194707341725,
+   "n": 54415,
+   "max_gap_us": 116.702,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.273246,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 6,
+   "pre_high": 703,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54695,
+   "max_gap_us": 214.886,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.103822,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 7,
+   "pre_high": 695,
+   "last_high_ms": 52.762503,
+   "final": 0,
+   "high_frac": 0.09894898743911817,
+   "n": 54614,
+   "max_gap_us": 151.664,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.398522,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 8,
+   "pre_high": 694,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 55111,
+   "max_gap_us": 127.48,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.457262,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 9,
+   "pre_high": 682,
+   "last_high_ms": 52.778355,
+   "final": 0,
+   "high_frac": 0.09794277954157567,
+   "n": 54491,
+   "max_gap_us": 125.887,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.320412,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  }
+ ]
+}
