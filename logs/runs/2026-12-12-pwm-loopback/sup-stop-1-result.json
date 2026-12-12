@@ -1,0 +1,240 @@
+{
+ "summary": {
+  "S": "10/10",
+  "final_high": "0/10",
+  "premise_pwm_seen": true,
+  "complete": true
+ },
+ "detail": [
+  {
+   "trial": 0,
+   "pre_high": 710,
+   "last_high_ms": 52.529764,
+   "final": 0,
+   "high_frac": 0.09814602799423865,
+   "n": 54154,
+   "max_gap_us": 132.757,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.174173,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 1,
+   "pre_high": 682,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54245,
+   "max_gap_us": 136.387,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.863715,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 2,
+   "pre_high": 684,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54262,
+   "max_gap_us": 141.571,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.8609,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 3,
+   "pre_high": 703,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 53988,
+   "max_gap_us": 69.74,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.788679,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 4,
+   "pre_high": 683,
+   "last_high_ms": 52.001513,
+   "final": 0,
+   "high_frac": 0.09620824166682072,
+   "n": 54091,
+   "max_gap_us": 161.109,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.851437,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 5,
+   "pre_high": 680,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54438,
+   "max_gap_us": 182.645,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.477224,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 6,
+   "pre_high": 667,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54635,
+   "max_gap_us": 137.831,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.79292,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 7,
+   "pre_high": 700,
+   "last_high_ms": 52.547005,
+   "final": 0,
+   "high_frac": 0.09762060278062891,
+   "n": 53585,
+   "max_gap_us": 217.664,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.854826,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 8,
+   "pre_high": 692,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54207,
+   "max_gap_us": 122.498,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.536501,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 9,
+   "pre_high": 687,
+   "last_high_ms": 52.710021,
+   "final": 0,
+   "high_frac": 0.0987981487011048,
+   "n": 53584,
+   "max_gap_us": 295.477,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.932751,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  }
+ ]
+}

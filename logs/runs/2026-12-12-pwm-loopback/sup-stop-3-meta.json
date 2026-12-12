@@ -1,0 +1,42 @@
+{
+ "name": "sup-stop-3",
+ "mode": "stop",
+ "signal": 19,
+ "start": "2026-12-12 10:27:54 KST",
+ "confirm": [
+  {
+   "q": "MDD3A inputs are disconnected from GPIO 12/13/18/19",
+   "a": "y",
+   "time": "2026-12-12 10:27:52 KST"
+  },
+  {
+   "q": "motor battery is disconnected",
+   "a": "y",
+   "time": "2026-12-12 10:27:52 KST"
+  },
+  {
+   "q": "one 1 kOhm resistor in series on each of the 4 loopback lines",
+   "a": "y",
+   "time": "2026-12-12 10:27:53 KST"
+  },
+  {
+   "q": "nothing else is connected to GPIO 5/6/16/26",
+   "a": "y",
+   "time": "2026-12-12 10:27:53 KST"
+  },
+  {
+   "q": "no other program is using these GPIO pins",
+   "a": "y",
+   "time": "2026-12-12 10:27:54 KST"
+  }
+ ],
+ "git": {
+  "sha": "bd853ed",
+  "dirty": true
+ },
+ "lgpio_module_version": "lgpio.py_0.2.0.0",
+ "kernel": "6.8.0-1068-raspi",
+ "vbat": "n/a (no battery connected)",
+ "after_cleanup_input_level": 0,
+ "end": "2026-12-12 10:28:04 KST"
+}
