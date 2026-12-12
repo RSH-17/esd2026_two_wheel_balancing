@@ -1,0 +1,220 @@
+{
+ "summary": {
+  "S": "10/10",
+  "final_high": "0/10",
+  "premise_pwm_seen": true,
+  "complete": true
+ },
+ "detail": [
+  {
+   "trial": 0,
+   "pre_high": 690,
+   "last_high_ms": 0.067795,
+   "final": 0,
+   "high_frac": 5.531789349461572e-05,
+   "n": 54232,
+   "max_gap_us": 157.498,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.27571,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 1,
+   "pre_high": 679,
+   "last_high_ms": 0.312848,
+   "final": 0,
+   "high_frac": 0.00047780942754755123,
+   "n": 54415,
+   "max_gap_us": 70.739,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.193582,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 2,
+   "pre_high": 658,
+   "last_high_ms": 0.065907,
+   "final": 0,
+   "high_frac": 7.364448126668507e-05,
+   "n": 54315,
+   "max_gap_us": 118.887,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.885771,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 3,
+   "pre_high": 705,
+   "last_high_ms": 0.232496,
+   "final": 0,
+   "high_frac": 0.0003494124354046748,
+   "n": 54377,
+   "max_gap_us": 135.942,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.832902,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 4,
+   "pre_high": 707,
+   "last_high_ms": 0.2832,
+   "final": 0,
+   "high_frac": 0.00047951900555135465,
+   "n": 54221,
+   "max_gap_us": 218.478,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.918568,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 5,
+   "pre_high": 721,
+   "last_high_ms": 0.240922,
+   "final": 0,
+   "high_frac": 0.00040384756590058007,
+   "n": 54476,
+   "max_gap_us": 164.997,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.902641,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 6,
+   "pre_high": 652,
+   "last_high_ms": 0.245792,
+   "final": 0,
+   "high_frac": 0.0002745593322717039,
+   "n": 54633,
+   "max_gap_us": 75.555,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.493948,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 7,
+   "pre_high": 679,
+   "last_high_ms": 0.34194,
+   "final": 0,
+   "high_frac": 0.00045764077030094455,
+   "n": 54628,
+   "max_gap_us": 128.572,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.855846,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 8,
+   "pre_high": 706,
+   "last_high_ms": 0.285458,
+   "final": 0,
+   "high_frac": 0.0002576702924557819,
+   "n": 54333,
+   "max_gap_us": 108.925,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 2.760921,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 9,
+   "pre_high": 700,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54266,
+   "max_gap_us": 137.183,
+   "sup_rc": 137,
+   "sup_cause": "heartbeat timeout",
+   "sup_detect_to_low_ms": 3.678019,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  }
+ ]
+}
