@@ -1,0 +1,240 @@
+{
+ "summary": {
+  "S": "10/10",
+  "final_high": "0/10",
+  "premise_pwm_seen": true,
+  "complete": true
+ },
+ "detail": [
+  {
+   "trial": 0,
+   "pre_high": 712,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 55151,
+   "max_gap_us": 79.295,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.310088,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 1,
+   "pre_high": 673,
+   "last_high_ms": 3.677388,
+   "final": 0,
+   "high_frac": 0.006511440747718252,
+   "n": 54673,
+   "max_gap_us": 118.85,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 1.44346,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 2,
+   "pre_high": 661,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54704,
+   "max_gap_us": 119.183,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.30807,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 3,
+   "pre_high": 643,
+   "last_high_ms": 3.102655,
+   "final": 0,
+   "high_frac": 0.005178040731489416,
+   "n": 54847,
+   "max_gap_us": 159.405,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.313643,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 4,
+   "pre_high": 670,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54932,
+   "max_gap_us": 157.423,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.313773,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 5,
+   "pre_high": 635,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54748,
+   "max_gap_us": 132.831,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.324477,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 6,
+   "pre_high": 709,
+   "last_high_ms": 2.965417,
+   "final": 0,
+   "high_frac": 0.004357697378057712,
+   "n": 54616,
+   "max_gap_us": 123.276,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.388772,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 7,
+   "pre_high": 701,
+   "last_high_ms": 2.619923,
+   "final": 0,
+   "high_frac": 0.004785820868362631,
+   "n": 54954,
+   "max_gap_us": 141.22,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.340161,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 8,
+   "pre_high": 671,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 55152,
+   "max_gap_us": 167.46,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 1.409608,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 9,
+   "pre_high": 671,
+   "last_high_ms": 2.946269,
+   "final": 0,
+   "high_frac": 0.0052567437291958456,
+   "n": 54977,
+   "max_gap_us": 76.758,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.357273,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_stops": null,
+   "sup_stop_to_exit_ms": null,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  }
+ ]
+}
