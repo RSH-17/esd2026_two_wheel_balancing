@@ -71,9 +71,10 @@ RAMP_SCRIPT = {
 class Schedule(unittest.TestCase):
     def test_ramp_levels_stay_inside_limits(self):
         lv = mol.ramp_levels()
-        self.assertEqual(len(lv), 20)
-        self.assertAlmostEqual(lv[0], 0.02)
-        self.assertAlmostEqual(lv[-1], mol.TEST_MAX_DUTY)
+        self.assertEqual(len(lv), 12)
+        self.assertAlmostEqual(lv[0], 0.005)
+        self.assertAlmostEqual(lv[-1], mol.RAMP_MAX)
+        self.assertAlmostEqual(mol.RAMP_MAX, 0.06)
         self.assertLessEqual(mol.TEST_MAX_DUTY, MOTOR_MAX_DUTY)
 
     def test_ramp_moves_one_command_at_a_time(self):
@@ -103,7 +104,7 @@ class RampRun(unittest.TestCase):
         r_fd, w_fd = os.pipe()
         os.set_blocking(r_fd, False)
         r, rows, lg, drive = make_runner("ramp", RAMP_SCRIPT, hb_fd=w_fd)
-        # Enter during the 5th up step (0.10) and the 3rd down step (0.36) of every segment
+        # Enter during the 5th up step (0.025) and the 3rd down step (0.05) of every segment
         orig = r._run_phase
         counter = {}
 
@@ -118,8 +119,8 @@ class RampRun(unittest.TestCase):
         res = mol.ramp_results(r.schedule, r.marks, r.answers)
         self.assertEqual(len(res), 4)
         for x in res:
-            self.assertAlmostEqual(x["start_duty"], 0.10)
-            self.assertAlmostEqual(x["stop_duty"], 0.36)
+            self.assertAlmostEqual(x["start_duty"], 0.025)
+            self.assertAlmostEqual(x["stop_duty"], 0.05)
             self.assertEqual((x["marks_up"], x["marks_down"], x["wheel"], x["dir"]), (1, 1, "l", "f"))
         self.assertEqual(r.vbat_after, 10.8)
         self.assertEqual(mol.premise_problems(r, len(rows), "ramp", None), [])
@@ -138,9 +139,9 @@ class RampRun(unittest.TestCase):
         os.close(w_fd)
         # no PWM duty above 40 % was ever requested
         duties = [c[3] for c in lg.calls if c[0] == "pwm" and c[2] > 0]
-        self.assertAlmostEqual(max(duties), 40.0)
-        # about 4 x (60 s + 2 s) of ticks at 200 Hz plus the waits
-        self.assertGreater(r.tick, 4 * 62 * 200)
+        self.assertAlmostEqual(max(duties), 6.0)
+        # 4 x (24 s up + 24 s down + 2 s at 0) of ticks at 200 Hz plus the waits
+        self.assertGreater(r.tick, 4 * 50 * 200)
 
     def test_gap_between_ticks_is_the_period_while_waiting(self):
         script = {"ready": [(3.0, "")], "ask": [(0.1, "none"), (0.2, "none")], "end": [(0.1, "-")]}
@@ -175,8 +176,9 @@ class Display(unittest.TestCase):
         self.assertEqual(sum(s.startswith("== UP") for s in said), 1)
         self.assertEqual(sum(s.startswith("== DOWN") for s in said), 1)
         steps = [s for s in said if s.strip().startswith(("up u_l", "down u_l"))]
-        self.assertEqual(len(steps), 40)  # one line per duty step
-        self.assertIn("up u_l +0.40", steps[19])
+        self.assertEqual(len(steps), 24)  # one line per duty step
+        self.assertIn("up u_l +0.005", steps[0])
+        self.assertIn("up u_l +0.060", steps[11])
 
 
 class Abort(unittest.TestCase):

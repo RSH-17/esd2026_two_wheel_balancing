@@ -5,7 +5,8 @@
   python3 tools/motor_open_loop.py speed <name> --switch on|off
 
 ramp:  for u_l+, u_l-, u_r+, u_r- in turn (one command at a time, the other 0):
-       duty 0 -> 0.40 in 0.02 steps held 1.5 s each, then 0.40 -> 0.02 and 2 s at 0.
+       duty 0 -> 0.06 in 0.005 steps held 2.0 s each, then 0.06 -> 0.005 and 2 s at 0
+       (changed after the M1 scout: the wheels already turned at 0.02).
        Press Enter when the wheel starts turning (going up) and when it stops
        (going down). Afterwards say which wheel turned and which way.
 speed: both commands the same, +0.1 .. +0.4 then -0.1 .. -0.4, 5 s each and
@@ -17,7 +18,8 @@ Safety:
 - A command is written every tick (200 Hz), zeros included, so the supervisor
   heartbeat never stops while the run is alive.
 - q + Enter or Ctrl-C at any time: estop (PWM off, then LOW) and exit 1.
-- Duty never exceeds TEST_MAX_DUTY (0.40), below hw/limits.py MOTOR_MAX_DUTY.
+- Duty never exceeds TEST_MAX_DUTY (0.40, speed) or RAMP_MAX (0.06, ramp),
+  both below hw/limits.py MOTOR_MAX_DUTY.
 
 Outputs in logs/runs/2026-12-12-motor-open-loop/: <name>.csv (one row per tick),
 <name>-meta.json (answers, applied values, marks, results), <name>-sup.json.
@@ -48,15 +50,16 @@ from src.control.drive import (HEARTBEAT_ENV, PWM_FREQ_HZ, LgpioDrive,  # noqa: 
 OUT_DIR = ROOT / "logs/runs/2026-12-12-motor-open-loop"
 RATE_HZ = 200
 TEST_MAX_DUTY = 0.40
-RAMP_STEP = 0.02
-RAMP_HOLD_S = 1.5
+RAMP_MAX = 0.06      # M1 scout (2026-12-12): wheels turned from the first 0.02 step
+RAMP_STEP = 0.005
+RAMP_HOLD_S = 2.0    # long enough to absorb the reaction delay seen in the scout
 RAMP_TAIL_S = 2.0
 SPEED_DUTIES = (0.1, 0.2, 0.3, 0.4)
 SPEED_HOLD_S = 5.0
 SPEED_TAIL_S = 3.0
 VBAT_MIN = 9.9  # pack low-voltage cut-off (assumption, 3.3 V per cell)
 
-assert TEST_MAX_DUTY <= MOTOR_MAX_DUTY
+assert RAMP_MAX <= TEST_MAX_DUTY <= MOTOR_MAX_DUTY
 
 ROW_FIELDS = ["t", "tick", "dt_ms", "theta_deg", "gyro_dps", "wheel_l", "wheel_r",
               "u_l", "u_r", "vbat", "i2c_err", "seg", "phase", "mark", "imu_valid", "imu_fault"]
@@ -72,7 +75,7 @@ CONFIRM_COMMON = [
 
 # ---------------------------------------------------------------- schedule
 def ramp_levels():
-    n = int(round(TEST_MAX_DUTY / RAMP_STEP))
+    n = int(round(RAMP_MAX / RAMP_STEP))
     return [round(k * RAMP_STEP, 4) for k in range(1, n + 1)]
 
 
@@ -286,7 +289,7 @@ class Runner:
             self.say(PHASE_BANNER.get(name, f"== {name.upper()} =="))
         self.phase = name
         self.u = (ul, ur)
-        self.say(f"    {name} u_l {ul:+.2f} u_r {ur:+.2f}")
+        self.say(f"    {name} u_l {ul:+.3f} u_r {ur:+.3f}")
         self._step_t0 = self.clock_ns()
         end = self._step_t0 + int(seconds * 1e9)
         while self.clock_ns() < end:
@@ -305,7 +308,7 @@ class Runner:
                     "phase": name, "u_l": ul, "u_r": ur, "duty": max(abs(ul), abs(ur)),
                     "s_into_step": (t - self._step_t0) / 1e9, "tick": self.tick, "text": text,
                 })
-                self.say(f"  mark: {name} at duty {max(abs(ul), abs(ur)):.2f}")
+                self.say(f"  mark: {name} at duty {max(abs(ul), abs(ur)):.3f}")
             self._tick(mark)
 
     def run(self):
@@ -373,7 +376,7 @@ def premise_problems(runner, rows_written, mode, aborted):
     if runner.drive.clipped:
         p.append(f"{runner.drive.clipped} command(s) were clipped")
     if not aborted:
-        want = TEST_MAX_DUTY if mode == "ramp" else max(SPEED_DUTIES)
+        want = RAMP_MAX if mode == "ramp" else max(SPEED_DUTIES)
         if abs(runner.max_abs_u - want) > 1e-9:
             p.append(f"largest command {runner.max_abs_u} != {want}")
         missing = [s["label"] for s in runner.schedule if s["ask"] and s["label"] not in runner.answers]
@@ -442,7 +445,7 @@ def main(argv=None):
             "confirm": answers, "git": git_state(), "argv": sys.argv,
             "applied": {"rate_hz": RATE_HZ, "pwm_freq_hz": PWM_FREQ_HZ,
                         "test_max_duty": TEST_MAX_DUTY, "motor_max_duty": MOTOR_MAX_DUTY,
-                        "ramp_step": RAMP_STEP, "ramp_hold_s": RAMP_HOLD_S,
+                        "ramp_max": RAMP_MAX, "ramp_step": RAMP_STEP, "ramp_hold_s": RAMP_HOLD_S,
                         "ramp_tail_s": RAMP_TAIL_S, "speed_duties": SPEED_DUTIES,
                         "speed_hold_s": SPEED_HOLD_S, "speed_tail_s": SPEED_TAIL_S,
                         "vbat_min": VBAT_MIN, "vbat_before": vbat_before,
