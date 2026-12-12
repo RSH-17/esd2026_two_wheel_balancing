@@ -219,9 +219,12 @@ def t1_duty(lg, h, drive, out, name):
         cbs.append(lg.callback(h, i, lgpio.BOTH_EDGES,
                                lambda c, g, lv, t: evs[g].append((lv, t))))
     windows = []
+    clocks = {"monotonic_ns": time.monotonic_ns(), "time_ns": time.time_ns()}
     try:
         for cname, u in T1_CONDS:
-            t_start = time.time_ns()
+            # alert ticks are the kernel's monotonic stamp (lg source: no realtime
+            # flag), although the Python docstring says "since the epoch"
+            t_start = time.monotonic_ns()
             nxt = time.monotonic()
             end = nxt + SETTLE_S + WINDOW_S
             while time.monotonic() < end:  # write like a 200 Hz loop
@@ -240,6 +243,14 @@ def t1_duty(lg, h, drive, out, name):
         for i in INPUTS:
             lg.gpio_free(h, i)
 
+    diag = {"clocks_at_start": clocks, "events": {}}
+    for i in INPUTS:
+        ticks = [t for _, t in evs[i]]
+        diag["events"][i] = {"total": len(ticks), "first_tick": min(ticks) if ticks else None,
+                             "last_tick": max(ticks) if ticks else None}
+    diag["window_first_lo"] = windows[0][2] if windows else None
+    diag["window_last_hi"] = windows[-1][3] if windows else None
+    diag["premise_events_on_every_input"] = all(diag["events"][i]["total"] > 0 for i in INPUTS)
     results = []
     for cname, u, lo, hi, levels_end in windows:
         active = {}
@@ -279,7 +290,7 @@ def t1_duty(lg, h, drive, out, name):
                 r.update(role="idle")
                 r["pass"] = nedge == 0 and levels_end[in_pin] == 0
             results.append(r)
-    return results
+    return results, diag
 
 
 def claim_inputs(lg, h):
@@ -393,15 +404,19 @@ def t4n_negative(lg, h):
     res = []
     for k in range(NEG_TRIALS):
         lg.gpio_claim_output(h, pin, 0)
+        pwm_on = False
         try:
             lg.tx_pwm(h, pin, PWM_FREQ_HZ, 50.0)
+            pwm_on = True
             time.sleep(0.1 + random.random() * 0.001)
             pre = poll(lg, h, (inp,), 0.02)
             t_cmd = time.monotonic_ns()
             lg.tx_pwm(h, pin, 0, 0)
+            pwm_on = False
             post = poll(lg, h, (inp,), 0.2, t0_ns=t_cmd)
         finally:
-            lg.tx_pwm(h, pin, 0, 0)
+            if pwm_on:  # a second PWM-off on an inactive pin is an lgpio error
+                lg.tx_pwm(h, pin, 0, 0)
             lg.gpio_write(h, pin, 0)
             lg.gpio_free(h, pin)
         stuck = post["final"][inp] == 1 and post["nhigh"][inp] > 0.9 * post["n"]
@@ -425,11 +440,28 @@ def cmd_run(name):
             "motor_max_duty": MOTOR_MAX_DUTY, "loop_hz": LOOP_HZ, "loop_map": LOOP,
             "vbat": "n/a (no battery connected)"}
     res = {}
+    try:
+        return _run_stages(lg, out, name, meta, res)
+    except BaseException as e:
+        meta["error"] = repr(e)
+        meta["end"] = now_str()
+        save_partial(out, name, meta, res)
+        print(f"\nABORTED: {e!r}. Partial results saved to {out / (name + '-result.json')}")
+        raise
+
+
+def save_partial(out, name, meta, res):
+    write_json(out / f"{name}-meta.json", meta)
+    write_json(out / f"{name}-result.json", {"partial": True, "detail": res})
+
+
+def _run_stages(lg, out, name, meta, res):
     h = lg.gpiochip_open(0)
     try:
         claim_inputs(lg, h)
         print("T0 wiring ...", flush=True)
         res["T0"] = t0_wiring(lg, h)
+        save_partial(out, name, meta, res)
         if not res["T0"]["pass"]:
             print("T0 FAILED: wiring does not match; stopping.")
             return finish(out, name, meta, res, 1)
@@ -437,16 +469,20 @@ def cmd_run(name):
         drive = LgpioDrive(lg=lg)
         try:
             print("T1/T2 duty, frequency, clamp ...", flush=True)
-            res["T1"] = t1_duty(lg, h, drive, out, name)
+            res["T1"], res["T1_diag"] = t1_duty(lg, h, drive, out, name)
+            save_partial(out, name, meta, res)
             claim_inputs(lg, h)
             print("T3 normal stop ...", flush=True)
             res["T3"] = t3_stop(lg, h, drive)
+            save_partial(out, name, meta, res)
             print("T5 direction change ...", flush=True)
             res["T5"] = t5_flip(lg, h, drive)
+            save_partial(out, name, meta, res)
         finally:
             drive.close()
         print("T4 estop ...", flush=True)
         res["T4"] = t4_estop(lg, h)
+        save_partial(out, name, meta, res)
         print("T4n negative control ...", flush=True)
         res["T4n"] = t4n_negative(lg, h)
     finally:
@@ -474,6 +510,8 @@ def summarize(res):
     s = {}
     if "T0" in res:
         s["T0"] = res["T0"]["pass"]
+    if "T1_diag" in res:
+        s["T1_premise"] = res["T1_diag"]["premise_events_on_every_input"]
     if "T1" in res:
         t1 = res["T1"]
         s["T1_active_pass"] = f'{sum(r["pass"] for r in t1 if r["role"] == "active" and not r["cond"].startswith("clamp"))}/{sum(1 for r in t1 if r["role"] == "active" and not r["cond"].startswith("clamp"))}'
@@ -490,8 +528,9 @@ def summarize(res):
     def frac_ok(v):
         a, b = v.split("/")
         return a == b and b != "0"
-    keys = [k for k in s if k not in ("T0", "T4n_stuck_high", "T4n_premise")]
+    keys = [k for k in s if k not in ("T0", "T4n_stuck_high", "T4n_premise", "T1_premise")]
     s["all_pass"] = bool(s.get("T0") and s.get("T4n_premise")
+                         and s.get("T1_premise", "T1" not in res)
                          and all(frac_ok(s[k]) for k in keys))
     return s
 
@@ -500,6 +539,13 @@ def print_summary(name, s, res):
     print(f"\n== {name} summary ==")
     for k, v in s.items():
         print(f"  {k}: {v}")
+    if "T1_diag" in res:
+        d = res["T1_diag"]
+        print("\n  T1 alert events per input (all, before windowing):")
+        for i, e in d["events"].items():
+            print(f'   GPIO{i}: total {e["total"]} first {e["first_tick"]} last {e["last_tick"]}')
+        print(f'   window lo..hi {d["window_first_lo"]}..{d["window_last_hi"]} '
+              f'clocks at start {d["clocks_at_start"]}')
     if "T1" in res:
         print("\n  T1/T2 active pins: cond out  exp%  mean%  p99err  max_err  f[Hz]  periods lost")
         for r in res["T1"]:
@@ -703,6 +749,9 @@ def cmd_selftest():
     checks.append(("one failed trial makes the run fail", s["all_pass"] is False))
     s = summarize({"T0": {"pass": True}, "T3": [{"pass": True}], "T4n": [{"stuck_high": True}]})
     checks.append(("all good passes", s["all_pass"] is True))
+    s = summarize({"T0": {"pass": True}, "T1": [], "T1_diag": {"premise_events_on_every_input": False},
+                   "T3": [{"pass": True}], "T4n": [{"stuck_high": True}]})
+    checks.append(("no T1 events makes the run fail", s["all_pass"] is False))
     import lgpio  # import only; no chip is opened
     checks.append(("meta: lgpio version readable", isinstance(lgpio_version(lgpio), str)))
     json.dumps({"v": lgpio_version(lgpio), "git": git_state(), "t": now_str()})

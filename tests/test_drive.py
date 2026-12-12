@@ -14,10 +14,21 @@ from hw.limits import MOTOR_MAX_DUTY
 from src.control.drive import ALL_PINS, PWM_FREQ_HZ, EstopLatched, LgpioDrive
 
 
+class FakeError(Exception):
+    pass
+
+
 class FakeLg:
+    BAD_PWM_MICROS = -86
+
     def __init__(self, fail_on=None):
         self.calls = []
         self.fail_on = fail_on  # (name, pin) that raises
+        self.active = set()  # pins with an active PWM, like lgpio's tx records
+
+    @staticmethod
+    def error_text(code):
+        return {-86: "bad PWM micros"}.get(code, "unknown")
 
     def _rec(self, name, *args):
         self.calls.append((name,) + args)
@@ -41,6 +52,12 @@ class FakeLg:
     def tx_pwm(self, h, pin, freq, duty):
         assert h == 7
         self._rec("pwm", pin, freq, duty)
+        if freq == 0:
+            if pin not in self.active:  # lgpio: PWM off with none active -> -86
+                raise FakeError(self.error_text(-86))
+            self.active.discard(pin)
+        else:
+            self.active.add(pin)
 
     def gpio_write(self, h, pin, level):
         self._rec("write", pin, level)
@@ -141,6 +158,22 @@ class LgpioDriveTest(unittest.TestCase):
             d.estop()
         lows = {c[1] for c in lg.calls if c[0] == "write" and c[2] == 0}
         self.assertEqual(lows, set(ALL_PINS))
+
+    def test_second_estop_and_close_after_estop_do_not_raise(self):
+        self.d.write(0.5, -0.5)
+        self.d.estop()
+        n = len(self.lg.calls)
+        self.d.estop()  # every PWM already off -> lgpio says -86 on each
+        self.assertEqual({c[1] for c in self.lg.since(n) if c[0] == "write" and c[2] == 0},
+                         set(ALL_PINS))  # LOW still written
+        self.d.close()
+        self.assertEqual(self.lg.calls[-1][0], "close")
+
+    def test_other_pwm_off_error_still_raises(self):
+        self.d.write(0.5, 0.5)
+        self.lg.fail_on = ("pwm", 18)
+        with self.assertRaises(RuntimeError):
+            self.d.estop()
 
     def test_non_finite_command_estops(self):
         for bad in (math.nan, math.inf, -math.inf):

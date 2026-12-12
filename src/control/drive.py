@@ -15,7 +15,8 @@ Stop paths (from the lgpio source, checked on pins by the loopback test):
   - direction change: the old pin is turned off, written LOW, then put back
     to 0 % PWM, before the new pin starts, so A and B are never HIGH together.
   - estop: PWM off, then LOW (turning PWM off alone can leave the pin HIGH).
-    Latched: write() raises until a new driver is made.
+    Latched: write() raises until a new driver is made. Safe to call again
+    (close() does): "PWM already off" from lgpio is not an error.
 """
 
 from __future__ import annotations
@@ -135,7 +136,8 @@ class LgpioDrive:
             try:
                 self.lg.tx_pwm(self.h, pin, 0, 0)
             except Exception as e:  # keep going: the other pins must still stop
-                errors.append(e)
+                if not self._pwm_already_off(e):
+                    errors.append(e)
         for pin in ALL_PINS:
             try:
                 self.lg.gpio_write(self.h, pin, 0)
@@ -145,6 +147,13 @@ class LgpioDrive:
         self.last = (0.0, 0.0)
         if errors:
             raise RuntimeError(f"estop: {len(errors)} lgpio call(s) failed: {errors[0]!r}")
+
+    def _pwm_already_off(self, e: Exception) -> bool:
+        """lgpio returns LG_BAD_PWM_MICROS when PWM is turned off on a pin with
+        no active PWM (lgTxPwm -> xSetAsPwm, lg master source; seen on 0.2.0.0
+        at the second estop on 2026-12-12). That pin is already off."""
+        code = getattr(self.lg, "BAD_PWM_MICROS", None)
+        return code is not None and str(e) == self.lg.error_text(code)
 
     def close(self) -> None:
         if self._closed:
