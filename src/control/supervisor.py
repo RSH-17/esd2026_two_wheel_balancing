@@ -13,6 +13,9 @@ Only another process can clear them, once they are released.
   every motor pin as output LOW.
 - After the first heartbeat, no heartbeat for HB_TIMEOUT_S -> SIGKILL the child,
   wait, then LOW. Before the first heartbeat (start-up) there is no time limit.
+- b"s" from the driver = clean estop done (pins already LOW): the heartbeat limit
+  is lifted so a slow but clean exit is not killed; the child gets STOP_EXIT_MAX_S
+  to exit, then SIGKILL ("no exit after stop"). A new b"h" re-arms the limit.
 - Ctrl-C: the child gets it too and stops itself; LOW is written afterwards anyway.
 
 Not covered: this process itself dying, the OS freezing, power faults. The
@@ -33,16 +36,18 @@ from src.control.drive import ALL_PINS, HEARTBEAT_ENV
 
 HB_TIMEOUT_S = 0.05      # 11-30 criterion: command loss detected in 50 ms
 CLAIM_RETRY_S = 0.05     # lines may take a moment to be released
+STOP_EXIT_MAX_S = 5.0    # after a clean estop, time allowed for the child to exit
 
 
 class Supervisor:
     def __init__(self, lg=None, pins=ALL_PINS, hb_timeout_s=HB_TIMEOUT_S, chip=0,
-                 clock=time.monotonic_ns, log=None):
+                 clock=time.monotonic_ns, log=None, stop_exit_max_s=STOP_EXIT_MAX_S):
         if lg is None:
             import lgpio as lg
         self.lg = lg
         self.pins = tuple(pins)
         self.hb_timeout_ns = int(hb_timeout_s * 1e9)
+        self.stop_exit_max_ns = int(stop_exit_max_s * 1e9)
         self.chip = chip
         self.clock = clock
         self.log = log or (lambda msg: print(f"supervisor: {msg}", file=sys.stderr, flush=True))
@@ -90,9 +95,16 @@ class Supervisor:
     def _watch(self, child, r, rep):
         armed = False
         last = None
+        t_stop = None
         while True:
             now = self.clock()
-            if armed:
+            if t_stop is not None:
+                left = self.stop_exit_max_ns - (now - t_stop)
+                if left <= 0:
+                    child.kill()
+                    return "no exit after stop", now
+                timeout = left / 1e9
+            elif armed:
                 left = self.hb_timeout_ns - (now - last)
                 if left <= 0:
                     child.kill()  # hung: kill first, its lines are released on exit
@@ -107,18 +119,34 @@ class Supervisor:
                 except BlockingIOError:
                     data = None
                 if data:
-                    rep["heartbeats"] += len(data)
-                    armed, last = True, self.clock()
+                    t = self.clock()
+                    rep["heartbeats"] += data.count(b"h")
+                    if data[-1:] == b"s":  # last word: clean estop done
+                        rep["stops"] = rep.get("stops", 0) + data.count(b"s")
+                        if t_stop is None:  # a repeated estop (close()) keeps the first time
+                            t_stop = t
+                    elif b"h" in data:
+                        armed, last, t_stop = True, t, None
                 elif data == b"":  # EOF: the child closed the pipe, normally by exiting
                     t = self.clock()
+                    limit = (self.hb_timeout_ns if t_stop is None
+                             else max(0, self.stop_exit_max_ns - (t - t_stop)))
                     try:
-                        child.wait(timeout=self.hb_timeout_ns / 1e9)
+                        child.wait(timeout=limit / 1e9)
                     except subprocess.TimeoutExpired:
                         child.kill()
                         return "heartbeat pipe closed, child alive", t
+                    self._stop_to_exit(rep, t_stop, t)
                     return "child exited", t
             if child.poll() is not None:
-                return "child exited", self.clock()
+                t = self.clock()
+                self._stop_to_exit(rep, t_stop, t)
+                return "child exited", t
+
+    @staticmethod
+    def _stop_to_exit(rep, t_stop, t_exit):
+        if t_stop is not None:
+            rep["stop_to_exit_ms"] = (t_exit - t_stop) / 1e6
 
     def _all_low(self, h) -> dict:
         out = {}

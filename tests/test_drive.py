@@ -200,6 +200,9 @@ class LgpioDriveTest(unittest.TestCase):
             for _ in range(3):
                 d.write(0.1, 0.1)
             self.assertEqual(os.read(r, 100), b"hhh")
+            d.estop()
+            d.close()
+            self.assertEqual(os.read(r, 100), b"ss")  # stopped, after the LOW writes
         finally:
             os.close(r)
             os.close(w)

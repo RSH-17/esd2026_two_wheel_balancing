@@ -31,9 +31,9 @@ def low_pins(lg):
 
 
 class SupervisorTest(unittest.TestCase):
-    def run_sup(self, code, during=None, hb=0.05):
+    def run_sup(self, code, during=None, hb=0.05, stop_max=5.0):
         lg = FakeLg()
-        sup = Supervisor(lg=lg, hb_timeout_s=hb, log=lambda m: None)
+        sup = Supervisor(lg=lg, hb_timeout_s=hb, log=lambda m: None, stop_exit_max_s=stop_max)
         t = None
         if during:  # signal handlers only work in the main thread: run the supervisor here
             t = threading.Thread(target=during, args=(sup,), daemon=True)
@@ -73,6 +73,28 @@ class SupervisorTest(unittest.TestCase):
         self.assertEqual(rep["cause"], "child exited")
         self.assertEqual(rc, 0)
         self.assertEqual(low_pins(lg), set(ALL_PINS))
+
+    def test_slow_exit_after_stop_is_not_killed(self):
+        lg, rep, rc = self.run_sup(BEAT + "beat(5)\nos.write(fd, b's'); os.write(fd, b's')\n"
+                                   "time.sleep(0.3)\n")
+        self.assertEqual(rep["cause"], "child exited")
+        self.assertEqual(rc, 0)
+        self.assertEqual(rep["stops"], 2)
+        self.assertGreater(rep["stop_to_exit_ms"], 250)
+        self.assertEqual(low_pins(lg), set(ALL_PINS))
+
+    def test_no_exit_after_stop_is_killed_after_limit(self):
+        t0 = time.monotonic()
+        lg, rep, rc = self.run_sup(BEAT + "beat(5)\nos.write(fd, b's')\ntime.sleep(30)\n",
+                                   stop_max=0.3)
+        self.assertLess(time.monotonic() - t0, 5)
+        self.assertEqual(rep["cause"], "no exit after stop")
+        self.assertEqual(rep["child_returncode"], -signal.SIGKILL)
+        self.assertEqual(low_pins(lg), set(ALL_PINS))
+
+    def test_heartbeat_after_stop_rearms_the_limit(self):
+        lg, rep, rc = self.run_sup(BEAT + "beat(5)\nos.write(fd, b's')\nbeat(5)\ntime.sleep(30)\n")
+        self.assertEqual(rep["cause"], "heartbeat timeout")
 
     def test_low_retries_while_line_busy(self):
         lg = FakeLg()

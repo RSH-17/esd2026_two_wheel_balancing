@@ -16,7 +16,8 @@ Stop paths (from the lgpio source, checked on pins by the loopback test):
     to 0 % PWM, before the new pin starts, so A and B are never HIGH together.
   - estop: PWM off, then LOW (turning PWM off alone can leave the pin HIGH).
     Latched: write() raises until a new driver is made. Safe to call again
-    (close() does): "PWM already off" from lgpio is not an error.
+    (close() does): "PWM already off" from lgpio is not an error. After a
+    clean estop the driver sends b"s" on the heartbeat pipe (stopped).
 """
 
 from __future__ import annotations
@@ -184,6 +185,16 @@ class LgpioDrive:
         self.last = (0.0, 0.0)
         if errors:
             raise RuntimeError(f"estop: {len(errors)} lgpio call(s) failed: {errors[0]!r}")
+        self._tell_supervisor_stopped()
+
+    def _tell_supervisor_stopped(self) -> None:
+        """Pins are LOW: tell the supervisor so it does not kill a slow, clean exit."""
+        if self.heartbeat_fd is None:
+            return
+        try:
+            os.write(self.heartbeat_fd, b"s")
+        except (BlockingIOError, BrokenPipeError):
+            pass  # full: it will see the exit anyway; gone: nothing to tell
 
     def _pwm_already_off(self, e: Exception) -> bool:
         """lgpio returns LG_BAD_PWM_MICROS when PWM is turned off on a pin with

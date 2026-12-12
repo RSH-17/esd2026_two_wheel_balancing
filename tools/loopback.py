@@ -661,6 +661,7 @@ def cmd_sup(mode, name):
                         "n": post["n"], "max_gap_us": post["max_gap_us"], "sup_rc": sup_rc,
                         "sup_cause": rep.get("cause"), "sup_detect_to_low_ms": rep.get("detect_to_low_ms"),
                         "sup_child_rc": rep.get("child_returncode"), "sup_heartbeats": rep.get("heartbeats"),
+                        "sup_stops": rep.get("stops"), "sup_stop_to_exit_ms": rep.get("stop_to_exit_ms"),
                         "sup_low": rep.get("low"),
                         "pass": pre["nhigh"][inp] > 0 and lat <= KILL_MAX_MS
                         and post["final"][inp] == 0 and low_ok})
@@ -691,7 +692,8 @@ def cmd_sup(mode, name):
         sd = r["sup_detect_to_low_ms"]
         print(f'   trial {r["trial"]}: final {r["final"]} high_frac {r["high_frac"]:.3f} '
               f'last_high {r["last_high_ms"]:.3f} ms gap {r["max_gap_us"]:.1f} us | sup: {r["sup_cause"]}, '
-              f'child rc {r["sup_child_rc"]}, detect->LOW {sd if sd is None else round(sd, 3)} ms '
+              f'child rc {r["sup_child_rc"]}, detect->LOW {sd if sd is None else round(sd, 3)} ms, '
+              f'stop->exit {r["sup_stop_to_exit_ms"] if r["sup_stop_to_exit_ms"] is None else round(r["sup_stop_to_exit_ms"], 1)} ms '
               f'{"PASS" if r["pass"] else "FAIL"}')
     print(f"  input after cleanup: {meta.get('after_cleanup_input_level')}")
     print(f"exit {rc}")
