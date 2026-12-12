@@ -1,0 +1,171 @@
+{
+  "name": "m0-abort",
+  "mode": "ramp",
+  "switch": "off",
+  "start": "2026-12-12 11:12:47 KST",
+  "confirm": [
+    {
+      "q": "the robot sits on the stand and neither wheel touches anything",
+      "a": "y",
+      "time": "2026-12-12 11:12:35 KST"
+    },
+    {
+      "q": "the hand switch is within reach",
+      "a": "y",
+      "time": "2026-12-12 11:12:35 KST"
+    },
+    {
+      "q": "wire insulation and terminals were checked just now",
+      "a": "y",
+      "time": "2026-12-12 11:12:36 KST"
+    },
+    {
+      "q": "the floor under the robot is non-flammable and 2 m around is clear",
+      "a": "y",
+      "time": "2026-12-12 11:12:36 KST"
+    },
+    {
+      "q": "someone will watch the robot for the whole run",
+      "a": "y",
+      "time": "2026-12-12 11:12:37 KST"
+    },
+    {
+      "q": "the motor switch is OFF",
+      "a": "y",
+      "time": "2026-12-12 11:12:38 KST"
+    },
+    {
+      "q": "vbat_before",
+      "a": "-",
+      "time": "2026-12-12 11:12:47 KST"
+    }
+  ],
+  "git": {
+    "sha": "8fef97e",
+    "dirty": false
+  },
+  "argv": [
+    "/home/ryu/esd2026_two_wheel_balancing/tools/motor_open_loop.py",
+    "ramp",
+    "m0-abort",
+    "--switch",
+    "off"
+  ],
+  "applied": {
+    "rate_hz": 200,
+    "pwm_freq_hz": 1000,
+    "test_max_duty": 0.4,
+    "motor_max_duty": 0.6,
+    "ramp_step": 0.02,
+    "ramp_hold_s": 1.5,
+    "ramp_tail_s": 2.0,
+    "speed_duties": [
+      0.1,
+      0.2,
+      0.3,
+      0.4
+    ],
+    "speed_hold_s": 5.0,
+    "speed_tail_s": 3.0,
+    "vbat_min": 9.9,
+    "vbat_before": null,
+    "python": "3.12.3",
+    "kernel": "6.8.0-1068-raspi"
+  },
+  "schedule": [
+    {
+      "label": "u_l+",
+      "cmd": "u_l",
+      "sign": 1,
+      "ask": true,
+      "n_phases": 41
+    },
+    {
+      "label": "u_l-",
+      "cmd": "u_l",
+      "sign": -1,
+      "ask": true,
+      "n_phases": 41
+    },
+    {
+      "label": "u_r+",
+      "cmd": "u_r",
+      "sign": 1,
+      "ask": true,
+      "n_phases": 41
+    },
+    {
+      "label": "u_r-",
+      "cmd": "u_r",
+      "sign": -1,
+      "ask": true,
+      "n_phases": 41
+    }
+  ],
+  "end": "2026-12-12 11:12:59 KST",
+  "aborted": "Aborted('q typed')",
+  "summary": {
+    "ticks": 2255,
+    "rows_written": 2255,
+    "overruns": 0,
+    "dt_ms_mean": 5.000067518189884,
+    "dt_ms_max": 5.192512,
+    "drive_writes": 2255,
+    "drive_clipped": 0,
+    "max_abs_u": 0.1,
+    "imu_fault_counts": {
+      "i2c": 0,
+      "all_zero": 0,
+      "frozen": 0,
+      "gyro_sat": 0,
+      "register": 0
+    },
+    "vbat_after": null
+  },
+  "marks": [],
+  "answers": {},
+  "ignored_lines": [],
+  "results": [
+    {
+      "label": "u_l+",
+      "start_duty": null,
+      "start_s_into_step": null,
+      "stop_duty": null,
+      "stop_phase": null,
+      "stop_s_into_step": null,
+      "marks_up": 0,
+      "marks_down": 0
+    },
+    {
+      "label": "u_l-",
+      "start_duty": null,
+      "start_s_into_step": null,
+      "stop_duty": null,
+      "stop_phase": null,
+      "stop_s_into_step": null,
+      "marks_up": 0,
+      "marks_down": 0
+    },
+    {
+      "label": "u_r+",
+      "start_duty": null,
+      "start_s_into_step": null,
+      "stop_duty": null,
+      "stop_phase": null,
+      "stop_s_into_step": null,
+      "marks_up": 0,
+      "marks_down": 0
+    },
+    {
+      "label": "u_r-",
+      "start_duty": null,
+      "start_s_into_step": null,
+      "stop_duty": null,
+      "stop_phase": null,
+      "stop_s_into_step": null,
+      "marks_up": 0,
+      "marks_down": 0
+    }
+  ],
+  "premise_problems": []
+}
