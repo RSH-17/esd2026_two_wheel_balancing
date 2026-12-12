@@ -210,18 +210,22 @@ class TiltGuideTest(unittest.TestCase):
         self.assertEqual((g.label, g.stats[0].ticks, g.remaining_s), ("wait", 0, 0.1))
         self.assertIn("press Enter", g.prompt(0.0))
         g.start()
-        self.assertIn("STEP 1/2: tilt FORWARD to +10", g.banner())
+        self.assertIn("STEP 1/2: tilt FORWARD (>= +10", g.banner())
         self.assertIn("move FORWARD", g.prompt(5.0))
-        self.assertIn("move BACK", g.prompt(14.0))
-        self.assertIn("IN BAND", g.prompt(10.0))
-        for _ in range(100):  # outside the band: never advances
-            self.assertEqual(g.update(5.0, 0.1, 0.005), "")
+        self.assertIn("IN ZONE", g.prompt(25.0))  # forward zone has no upper bound
+        for th in (5.0, 9.9, -12.0):  # short of the zone or the wrong way: never advances
+            for _ in range(50):
+                self.assertEqual(g.update(th, 0.1, 0.005), "")
         self.assertEqual((g.i, g.stats[0].in_band_s), (0, 0.0))
-        ev = [g.update(9.0, 0.18, 0.005) for _ in range(20)]
+        ev = [g.update(18.0, 0.3, 0.005) for _ in range(20)]
         self.assertEqual(ev.count("next"), 1)
         self.assertEqual(g.label, "s2:-10")
+        self.assertIn("move BACK", g.prompt(-9.0))
+        for _ in range(50):  # forward lean during a back step: no time
+            g.update(12.0, 0.24, 0.005)
+        self.assertFalse(g.done)
         for _ in range(20):
-            g.update(-11.0, -0.22, 0.005)
+            g.update(-25.0, -0.3, 0.005)
         self.assertTrue(g.done)
         self.assertEqual(g.label, "fall")
         self.assertIn("LAST", g.banner())
@@ -229,14 +233,25 @@ class TiltGuideTest(unittest.TestCase):
         sm = g.summary()
         self.assertEqual(sm["steps_completed"], 2)
         self.assertEqual((sm["segments"][0]["u_pos_ticks"], sm["segments"][1]["u_neg_ticks"]),
-                         (120, 20))
+                         (170, 20))
+
+    def test_upright_zone_is_two_sided(self):
+        g = TiltGuide([(0.0, 0.05)], tol_deg=3.0)
+        g.start()
+        for th in (3.5, -3.5):
+            for _ in range(20):
+                g.update(th, 0.0, 0.005)
+        self.assertFalse(g.done)
+        for _ in range(11):  # 0.05 s plus one tick (float sum of 0.005 steps)
+            g.update(-2.9, 0.0, 0.005)
+        self.assertTrue(g.done)
 
 
 class PiLoopGuidedTest(PiLoopLgpioTest):
     """Arm at read 200 (0 deg), start the plan at 230; +10 from read 260, 0 from 500,
     -10 from 700, 40 from 950."""
     SCRIPT = [(0, 0.0), (260, 10.0), (500, 0.0), (700, -10.0), (950, 40.0)]
-    PLAN = ("--tilt-plan", "+10:0.5,0:0.3,-10:0.5")
+    PLAN = ("--tilt-plan", "+5:0.5,0:0.3,-5:0.5")
 
     def test_guided_plan_then_fall(self):
         code, meta, text, _ = self.run_real(self.SCRIPT, [(200, ""), (230, "")], *self.PLAN, duration="8")
@@ -245,10 +260,10 @@ class PiLoopGuidedTest(PiLoopLgpioTest):
         g = s["tilt_guide"]
         self.assertEqual((g["steps_completed"], s["final_fault"]), (3, "fall"))
         seg = {x["label"]: x for x in g["segments"]}
-        self.assertGreater(seg["s1:+10"]["u_pos_ticks"], 0)
-        self.assertGreater(seg["s3:-10"]["u_neg_ticks"], 0)
+        self.assertGreater(seg["s1:+5"]["u_pos_ticks"], 0)
+        self.assertGreater(seg["s3:-5"]["u_neg_ticks"], 0)
         self.assertEqual([e["to"] for e in s["events"] if e["event"] == "next"],
-                         ["s2:+0", "s3:-10", "fall"])
+                         ["s2:+0", "s3:-5", "fall"])
         self.assertEqual([e["event"] for e in s["events"]][:2], ["arm", "plan_start"])
 
     def test_positive_control_no_second_enter_never_counts(self):

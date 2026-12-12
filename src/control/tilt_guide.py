@@ -2,8 +2,11 @@
 
 A plan is a list of (target_deg, hold_s). After arming, the operator lifts
 the robot and starts the plan (start(), on a second Enter); then they tilt
-the body to each target in turn, with no time limit to get there; the hold time counts down only while
-|theta - target| <= tol_deg, so leaving the band pauses it. When every step
+the body into each zone in turn, with no time limit to get there. Zones
+(2026-12-13 05:40 change, the +-3 deg band around +-10 was too narrow by hand):
+target > 0 -> theta >= target (forward, any amount), target < 0 -> theta <=
+target (back), target 0 -> |theta| <= tol_deg (upright). The hold time counts
+down only inside the zone, so leaving it pauses it. When every step
 is held, the last segment "fall" asks for a slow forward tilt past the fall
 limit. update() is called once per control tick and does no I/O.
 """
@@ -13,8 +16,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-DEFAULT_PLAN = "+10:3,0:2,-10:3,0:2"
-DEFAULT_TOL_DEG = 3.0  # assumption (2026-12-13 05:21 plan)
+DEFAULT_PLAN = "+5:3,0:2,-5:3,0:2"
+DEFAULT_TOL_DEG = 3.0  # upright zone half-width (assumption, 2026-12-13 05:21 plan)
 FALL_SEG = "fall"
 WAIT_SEG = "wait"
 FALL_LIMIT_TEXT = "35"  # shown to the operator; the cut-off itself is hw/limits.FALL_ANGLE_DEG
@@ -94,6 +97,17 @@ class TiltGuide:
     def target(self) -> float | None:
         return None if self.done else self.plan[self.i][0]
 
+    def zone(self, target: float) -> tuple[float, float]:
+        if target > 0:
+            return target, math.inf
+        if target < 0:
+            return -math.inf, target
+        return -self.tol_deg, self.tol_deg
+
+    def in_zone(self, theta: float, target: float) -> bool:
+        lo, hi = self.zone(target)
+        return lo <= theta <= hi
+
     def update(self, theta: float, u: float, dt_s: float) -> str:
         """Account one tick; returns "next" when a step was just completed, else ""."""
         if not self.started:
@@ -106,7 +120,7 @@ class TiltGuide:
         st.u_neg += int(u < 0)
         if self.done:
             return ""
-        if abs(theta - self.plan[self.i][0]) <= self.tol_deg:
+        if self.in_zone(theta, self.plan[self.i][0]):
             st.in_band_s += dt_s
             self.remaining_s -= dt_s
         if self.remaining_s <= 0:
@@ -126,11 +140,11 @@ class TiltGuide:
                     "(the motors cut off there) ==")
         t, h = self.plan[self.i]
         if t > 0:
-            what = f"tilt FORWARD to {t:+g} deg"
+            what = f"tilt FORWARD (>= {t:+g} deg, keep it under 30)"
         elif t < 0:
-            what = f"tilt BACK to {t:+g} deg"
+            what = f"tilt BACK (<= {t:+g} deg, keep it under 30)"
         else:
-            what = "return to UPRIGHT (0 deg)"
+            what = f"return to UPRIGHT ({-self.tol_deg:+g}..{self.tol_deg:+g} deg)"
         return (f"== STEP {self.i + 1}/{len(self.plan)}: {what} and hold {h:g} s. "
                 "No time limit to get there. ==")
 
@@ -141,7 +155,9 @@ class TiltGuide:
         if self.done:
             return f"theta {th} deg | tilt FORWARD slowly past {FALL_LIMIT_TEXT} deg"
         t, _ = self.plan[self.i]
-        lo, hi = t - self.tol_deg, t + self.tol_deg
+        lo, hi = self.zone(t)
+        goal = (f"FORWARD (>= {t:+g})" if t > 0 else f"BACK (<= {t:+g})" if t < 0
+                else f"UPRIGHT ({lo:+g}..{hi:+g})")
         if theta is None:
             where = "no tilt"
         elif theta < lo:
@@ -149,8 +165,8 @@ class TiltGuide:
         elif theta > hi:
             where = "move BACK"
         else:
-            where = f"IN BAND, {max(self.remaining_s, 0):.1f} s left"
-        return f"theta {th} | target {t:+g} (band {lo:+g}..{hi:+g}) | {where}"
+            where = f"IN ZONE, {max(self.remaining_s, 0):.1f} s left"
+        return f"theta {th} | target {goal} | {where}"
 
     def summary(self) -> dict:
         return {"plan": self.plan, "tol_deg": self.tol_deg, "started": self.started,
