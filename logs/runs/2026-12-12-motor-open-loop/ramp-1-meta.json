@@ -1,0 +1,286 @@
+{
+  "name": "ramp-1",
+  "mode": "ramp",
+  "switch": "on",
+  "start": "2026-12-13 04:15:03 KST",
+  "confirm": [
+    {
+      "q": "the robot sits on the stand and neither wheel touches anything",
+      "a": "y",
+      "time": "2026-12-13 04:14:38 KST"
+    },
+    {
+      "q": "the hand switch is within reach",
+      "a": "y",
+      "time": "2026-12-13 04:14:38 KST"
+    },
+    {
+      "q": "wire insulation and terminals were checked just now",
+      "a": "y",
+      "time": "2026-12-13 04:14:39 KST"
+    },
+    {
+      "q": "the floor under the robot is non-flammable and 2 m around is clear",
+      "a": "y",
+      "time": "2026-12-13 04:14:39 KST"
+    },
+    {
+      "q": "someone will watch the robot for the whole run",
+      "a": "y",
+      "time": "2026-12-13 04:14:40 KST"
+    },
+    {
+      "q": "the motor switch is ON",
+      "a": "y",
+      "time": "2026-12-13 04:14:40 KST"
+    },
+    {
+      "q": "vbat_before",
+      "a": "12.01",
+      "time": "2026-12-13 04:15:02 KST"
+    }
+  ],
+  "git": {
+    "sha": "d3b2ee2",
+    "dirty": false
+  },
+  "argv": [
+    "/home/ryu/esd2026_two_wheel_balancing/tools/motor_open_loop.py",
+    "ramp",
+    "ramp-1",
+    "--switch",
+    "on"
+  ],
+  "applied": {
+    "rate_hz": 200,
+    "pwm_freq_hz": 1000,
+    "test_max_duty": 0.4,
+    "motor_max_duty": 0.6,
+    "ramp_max": 0.06,
+    "ramp_step": 0.005,
+    "ramp_hold_s": 2.0,
+    "ramp_tail_s": 2.0,
+    "speed_duties": [
+      0.1,
+      0.2,
+      0.3,
+      0.4
+    ],
+    "speed_hold_s": 5.0,
+    "speed_tail_s": 3.0,
+    "vbat_min": 9.9,
+    "vbat_before": 12.01,
+    "python": "3.12.3",
+    "kernel": "6.8.0-1068-raspi"
+  },
+  "schedule": [
+    {
+      "label": "u_l+",
+      "cmd": "u_l",
+      "sign": 1,
+      "ask": true,
+      "n_phases": 25
+    },
+    {
+      "label": "u_l-",
+      "cmd": "u_l",
+      "sign": -1,
+      "ask": true,
+      "n_phases": 25
+    },
+    {
+      "label": "u_r+",
+      "cmd": "u_r",
+      "sign": 1,
+      "ask": true,
+      "n_phases": 25
+    },
+    {
+      "label": "u_r-",
+      "cmd": "u_r",
+      "sign": -1,
+      "ask": true,
+      "n_phases": 25
+    }
+  ],
+  "end": "2026-12-13 04:19:22 KST",
+  "aborted": null,
+  "summary": {
+    "ticks": 51841,
+    "rows_written": 51841,
+    "overruns": 0,
+    "dt_ms_mean": 5.000003198784722,
+    "dt_ms_max": 5.602498,
+    "drive_writes": 51841,
+    "drive_clipped": 0,
+    "max_abs_u": 0.06,
+    "imu_fault_counts": {
+      "i2c": 0,
+      "all_zero": 0,
+      "frozen": 0,
+      "gyro_sat": 0,
+      "register": 0
+    },
+    "vbat_after": 11.92
+  },
+  "marks": [
+    {
+      "seg": 0,
+      "label": "u_l+",
+      "phase": "up",
+      "u_l": 0.005,
+      "u_r": 0.0,
+      "duty": 0.005,
+      "s_into_step": 1.052790695,
+      "tick": 3125,
+      "text": ""
+    },
+    {
+      "seg": 0,
+      "label": "u_l+",
+      "phase": "tail",
+      "u_l": 0.0,
+      "u_r": 0.0,
+      "duty": 0.0,
+      "s_into_step": 0.344056049,
+      "tick": 12607,
+      "text": ""
+    },
+    {
+      "seg": 1,
+      "label": "u_l-",
+      "phase": "up",
+      "u_l": -0.005,
+      "u_r": 0.0,
+      "duty": 0.005,
+      "s_into_step": 0.761052177,
+      "tick": 14313,
+      "text": ""
+    },
+    {
+      "seg": 1,
+      "label": "u_l-",
+      "phase": "tail",
+      "u_l": 0.0,
+      "u_r": 0.0,
+      "duty": 0.0,
+      "s_into_step": 0.270592146,
+      "tick": 23839,
+      "text": ""
+    },
+    {
+      "seg": 2,
+      "label": "u_r+",
+      "phase": "up",
+      "u_l": 0.0,
+      "u_r": 0.005,
+      "duty": 0.005,
+      "s_into_step": 0.541692112,
+      "tick": 25581,
+      "text": ""
+    },
+    {
+      "seg": 2,
+      "label": "u_r+",
+      "phase": "tail",
+      "u_l": 0.0,
+      "u_r": 0.0,
+      "duty": 0.0,
+      "s_into_step": 0.228984799,
+      "tick": 35142,
+      "text": ""
+    },
+    {
+      "seg": 3,
+      "label": "u_r-",
+      "phase": "up",
+      "u_l": 0.0,
+      "u_r": -0.005,
+      "duty": 0.005,
+      "s_into_step": 0.692419463,
+      "tick": 36896,
+      "text": ""
+    },
+    {
+      "seg": 3,
+      "label": "u_r-",
+      "phase": "tail",
+      "u_l": 0.0,
+      "u_r": 0.0,
+      "duty": 0.0,
+      "s_into_step": 0.281081693,
+      "tick": 46438,
+      "text": ""
+    }
+  ],
+  "answers": {
+    "u_l+": {
+      "wheel": "l",
+      "dir": "b"
+    },
+    "u_l-": {
+      "wheel": "l",
+      "dir": "f"
+    },
+    "u_r+": {
+      "wheel": "r",
+      "dir": "b"
+    },
+    "u_r-": {
+      "wheel": "r",
+      "dir": "f"
+    }
+  },
+  "ignored_lines": [],
+  "results": [
+    {
+      "label": "u_l+",
+      "start_duty": 0.005,
+      "start_s_into_step": 1.052790695,
+      "stop_duty": 0.0,
+      "stop_phase": "tail",
+      "stop_s_into_step": 0.344056049,
+      "marks_up": 1,
+      "marks_down": 1,
+      "wheel": "l",
+      "dir": "b"
+    },
+    {
+      "label": "u_l-",
+      "start_duty": 0.005,
+      "start_s_into_step": 0.761052177,
+      "stop_duty": 0.0,
+      "stop_phase": "tail",
+      "stop_s_into_step": 0.270592146,
+      "marks_up": 1,
+      "marks_down": 1,
+      "wheel": "l",
+      "dir": "f"
+    },
+    {
+      "label": "u_r+",
+      "start_duty": 0.005,
+      "start_s_into_step": 0.541692112,
+      "stop_duty": 0.0,
+      "stop_phase": "tail",
+      "stop_s_into_step": 0.228984799,
+      "marks_up": 1,
+      "marks_down": 1,
+      "wheel": "r",
+      "dir": "b"
+    },
+    {
+      "label": "u_r-",
+      "start_duty": 0.005,
+      "start_s_into_step": 0.692419463,
+      "stop_duty": 0.0,
+      "stop_phase": "tail",
+      "stop_s_into_step": 0.281081693,
+      "marks_up": 1,
+      "marks_down": 1,
+      "wheel": "r",
+      "dir": "f"
+    }
+  ],
+  "premise_problems": []
+}
