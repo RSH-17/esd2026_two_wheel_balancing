@@ -11,6 +11,7 @@ Subcommands (run from the repo root; output goes to logs/runs/2026-12-12-pwm-loo
                 T5 direction change, T4 estop, T4n negative control
   kill <name>   T6: kill -9 the driving process and watch the pin
   meter <name>  multimeter: hold GPIO12 at fixed duties and type the readings
+                (probe the GPIO12 side of its resistor; positions are asked and logged)
   selftest      analysis functions on synthetic edges (touches no GPIO)
 
 Exit status: 0 all criteria met, 1 any criterion failed or a premise check failed
@@ -679,7 +680,13 @@ def cmd_meter(name):
         return 2
     meta = {"name": name, "start": now_str(), "confirm": answers, "git": git_state(),
             "lgpio_module_version": lgpio_version(lg),
-            "where": "GPIO12 (header pin 32) to GND, DC volts", "vbat": "n/a"}
+            "vbat": "n/a"}
+    print("Probe on the GPIO12 side of its 1 kOhm resistor (NOT the GPIO5 side), DC volts.")
+    meta["probe_red"] = input("  where is the red probe? (e.g. R1 leg on the GPIO12 side): ").strip()
+    meta["probe_black"] = input("  where is the black probe? (e.g. header pin 34 GND): ").strip()
+    if not meta["probe_red"] or not meta["probe_black"]:
+        print("Probe positions not given: nothing was started.")
+        return 2
     rows = []
     for c in range(METER_CYCLES):
         h = lg.gpiochip_open(0)
