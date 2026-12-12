@@ -1,0 +1,24 @@
+{
+ "child_pid": 2798,
+ "argv": [
+  "/usr/bin/python3",
+  "/home/ryu/esd2026_two_wheel_balancing/tools/motor_open_loop.py",
+  "ramp",
+  "sign-check",
+  "--switch",
+  "on"
+ ],
+ "heartbeats": 48557,
+ "stops": 1,
+ "stop_to_exit_ms": 199.846029,
+ "cause": "child exited",
+ "child_returncode": 0,
+ "low": {
+  "12": true,
+  "13": true,
+  "18": true,
+  "19": true
+ },
+ "detect_to_low_ms": 0.386967,
+ "reap_to_low_ms": 0.262169
+}
