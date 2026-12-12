@@ -160,6 +160,25 @@ class RampRun(unittest.TestCase):
         self.assertEqual(r.answers["u_l+"], {"wheel": "r", "dir": "b"})
 
 
+class Display(unittest.TestCase):
+    def test_text_while_driving_is_not_a_mark_and_phases_are_shown(self):
+        script = {"ready": [(0.1, "")], "up": [(0.2, "none"), (0.4, "")],
+                  "ask": [(0.1, "none"), (0.2, "none")], "end": [(0.1, "-")]}
+        said = []
+        r, rows, lg, drive = make_runner("ramp", script)
+        r.say = lambda *a: said.append(" ".join(map(str, a)))
+        r.schedule = r.schedule[:1]
+        r.run()
+        self.assertEqual(len(r.marks), 1)
+        self.assertEqual(r.marks[0]["text"], "")
+        self.assertEqual([x["text"] for x in r.ignored], ["none"])
+        self.assertEqual(sum(s.startswith("== UP") for s in said), 1)
+        self.assertEqual(sum(s.startswith("== DOWN") for s in said), 1)
+        steps = [s for s in said if s.strip().startswith(("up u_l", "down u_l"))]
+        self.assertEqual(len(steps), 40)  # one line per duty step
+        self.assertIn("up u_l +0.40", steps[19])
+
+
 class Abort(unittest.TestCase):
     def test_q_during_ramp_stops(self):
         script = {"ready": [(0.1, "")], "up": [(0.5, "q")]}

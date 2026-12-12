@@ -183,6 +183,14 @@ class LineReader(threading.Thread):
             self.q.put((time.monotonic_ns(), line.strip()))
 
 
+PHASE_BANNER = {
+    "up": "== UP: press Enter once when the wheel starts turning ==",
+    "down": "== DOWN: press Enter once when the wheel stops ==",
+    "tail": "== ZERO: command 0 ==",
+    "hold": "== HOLD ==",
+}
+
+
 class Aborted(Exception):
     pass
 
@@ -207,6 +215,7 @@ class Runner:
         self.overruns = 0
         self.max_abs_u = 0.0
         self.marks = []             # dicts
+        self.ignored = []           # non-empty lines typed while driving
         self.answers = {}           # label -> {"wheel": .., "dir": ..}
         self.vbat_after = None
         self.seg_i = -1
@@ -273,14 +282,23 @@ class Runner:
             self._tick()
 
     def _run_phase(self, name, ul, ur, seconds):
+        if name != self.phase:
+            self.say(PHASE_BANNER.get(name, f"== {name.upper()} =="))
         self.phase = name
         self.u = (ul, ur)
+        self.say(f"    {name} u_l {ul:+.2f} u_r {ur:+.2f}")
         self._step_t0 = self.clock_ns()
         end = self._step_t0 + int(seconds * 1e9)
         while self.clock_ns() < end:
             mark = ""
             for t, text in self._lines():
                 self._check_abort(text)
+                if text != "":
+                    # only a bare Enter is a mark; anything else is logged and ignored
+                    self.ignored.append({"seg": self.seg_i, "phase": name, "tick": self.tick,
+                                         "duty": max(abs(ul), abs(ur)), "text": text})
+                    self.say(f"  ignored {text!r}: only Enter marks, q stops")
+                    continue
                 mark = "1"
                 self.marks.append({
                     "seg": self.seg_i, "label": self.schedule[self.seg_i]["label"],
@@ -467,6 +485,7 @@ def main(argv=None):
     }
     meta["marks"] = runner.marks if runner else []
     meta["answers"] = runner.answers if runner else {}
+    meta["ignored_lines"] = runner.ignored if runner else []
     if a.mode == "ramp" and runner:
         meta["results"] = ramp_results(schedule, runner.marks, runner.answers)
     problems = premise_problems(runner, log.rows_written, a.mode, aborted) if runner else ["never ran"]
