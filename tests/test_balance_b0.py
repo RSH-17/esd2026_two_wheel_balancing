@@ -21,6 +21,7 @@ from hw.limits import MOTOR_MAX_DUTY
 from src.control import balance_core, pi_loop
 from src.control.balance_core import PDController
 from src.control.drive import MOTOR_SIGN, LgpioDrive
+from src.control.tilt_guide import TiltGuide, parse_plan
 from tests.test_drive import FakeLg, pwm_state
 from tests.test_imu_stage1 import CAL, FakeImu
 
@@ -123,7 +124,8 @@ class PiLoopLgpioTest(unittest.TestCase):
             out = os.path.join(d, "run")
             a = pi_loop.build_parser().parse_args(
                 ["--out", out, "--duration", duration, "--calib", cpath, "--drive", "lgpio",
-                 "--switch", "on", "--setup", "test", "--kp", "0.02", "--probe-pin", "5", *extra])
+                 "--switch", "on", "--setup", "test", "--kp", "0.02", "--probe-pin", "5",
+                 *(extra or ("--tilt-plan", "none"))])
             buf = io.StringIO()
             with redirect_stdout(buf):
                 code = pi_loop.run(a, imu, lg=lg, lines=ScriptedLines(imu, lines_script),
@@ -191,6 +193,66 @@ class PiLoopLgpioTest(unittest.TestCase):
         self.assertIn("--drive lgpio needs --kp", pi_loop.check_args(a))
         a = pi_loop.build_parser().parse_args(["--out", "x", "--probe-pin", "5"])
         self.assertTrue(pi_loop.check_args(a))
+
+
+
+class TiltGuideTest(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(parse_plan("+10:3,0:2,-10:3"), [(10.0, 3.0), (0.0, 2.0), (-10.0, 3.0)])
+        for bad in ("", "10", "10:0", "x:1", "10:nan"):
+            with self.assertRaises(ValueError):
+                parse_plan(bad)
+
+    def test_hold_counts_only_inside_the_band(self):
+        g = TiltGuide([(10.0, 0.1), (-10.0, 0.1)], tol_deg=3.0)
+        for _ in range(100):  # outside the band: never advances
+            self.assertEqual(g.update(5.0, 0.1, 0.005), "")
+        self.assertEqual((g.i, g.stats[0].in_band_s), (0, 0.0))
+        ev = [g.update(9.0, 0.18, 0.005) for _ in range(20)]
+        self.assertEqual(ev.count("next"), 1)
+        self.assertEqual(g.label, "s2:-10")
+        for _ in range(20):
+            g.update(-11.0, -0.22, 0.005)
+        self.assertTrue(g.done)
+        self.assertEqual(g.label, "fall")
+        self.assertIn("FORWARD", g.prompt(0.0))
+        sm = g.summary()
+        self.assertEqual(sm["steps_completed"], 2)
+        self.assertEqual((sm["segments"][0]["u_pos_ticks"], sm["segments"][1]["u_neg_ticks"]),
+                         (120, 20))
+
+
+class PiLoopGuidedTest(PiLoopLgpioTest):
+    """Arm at read 200 (0 deg); +10 from read 260, 0 from 500, -10 from 700, 40 from 950."""
+    SCRIPT = [(0, 0.0), (260, 10.0), (500, 0.0), (700, -10.0), (950, 40.0)]
+    PLAN = ("--tilt-plan", "+10:0.5,0:0.3,-10:0.5")
+
+    def test_guided_plan_then_fall(self):
+        code, meta, text, _ = self.run_real(self.SCRIPT, [(200, "")], *self.PLAN, duration="8")
+        s = meta["summary"]
+        self.assertEqual(code, 0, text)
+        g = s["tilt_guide"]
+        self.assertEqual((g["steps_completed"], s["final_fault"]), (3, "fall"))
+        seg = {x["label"]: x for x in g["segments"]}
+        self.assertGreater(seg["s1:+10"]["u_pos_ticks"], 0)
+        self.assertGreater(seg["s3:-10"]["u_neg_ticks"], 0)
+        self.assertEqual([e["to"] for e in s["events"] if e["event"] == "next"],
+                         ["s2:+0", "s3:-10", "fall"])
+
+    def test_positive_control_skipped_step_fails(self):
+        script = [(0, 0.0), (260, 10.0), (500, 0.0), (950, 40.0)]  # never leans back
+        code, meta, text, _ = self.run_real(script, [(200, "")], *self.PLAN, duration="8")
+        self.assertEqual(code, 1)
+        self.assertIn("tilt plan not completed: 2 of 3", text)
+
+    # the inherited tests run without a plan; skip re-running them here
+    test_fall_cuts_off_and_the_probe_goes_low = None
+    test_backward_lean_drives_the_other_pin = None
+    test_q_stops_and_exits_1 = None
+    test_arm_refused_when_tilted = None
+    test_positive_control_dead_stop_path_is_caught = None
+    test_positive_control_no_fall_limit_is_caught = None
+    test_bad_arguments_refused = None
 
 
 if __name__ == "__main__":

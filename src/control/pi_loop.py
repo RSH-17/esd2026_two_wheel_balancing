@@ -11,7 +11,12 @@
     or Ctrl-C -> estop (PWM off, then LOW, latched), POST_STOP_S more seconds
     of logging, then the run ends. Re-arming needs a new run;
   - --probe-pin N reads an input wired to a motor output every tick (stop
-    checked on the pin, AGENTS.md 3-8).
+    checked on the pin, AGENTS.md 3-8);
+  - --tilt-plan "+10:3,0:2,-10:3,0:2" (default) guides the hand tilt after
+    arming: hold each angle (+-TOL) for its seconds, then tilt forward past the
+    fall limit. A display thread shows theta / target / time left every 0.2 s;
+    the segment is logged in column `seg`. Not completing the plan, or no fall
+    cut-off after it, fails the run.
 Disk writes happen in the log thread reused from loop_bench.
 
 Outputs: <out>.csv (one row per tick) and <out>-meta.json (applied settings).
@@ -52,6 +57,7 @@ from hw.limits import FALL_ANGLE_DEG, MOTOR_MAX_DUTY
 from src.control.balance_core import ARMED, FAULT, BalanceCore, PDController, zero_controller
 from src.control.drive import (HEARTBEAT_ENV, MOTOR_SIGN, PWM_FREQ_HZ, LgpioDrive, NullDrive,
                                exit_on_sigterm, heartbeat_fd_from_env)
+from src.control.tilt_guide import DEFAULT_PLAN, DEFAULT_TOL_DEG, TiltGuide, parse_plan
 from src.control.loop_bench import LogThread, i2c_clock_hz, pct, read_text
 from src.sensing import imu_monitor as im
 from src.sensing.imu_calib import DEFAULT_PATH, CalibError, load_calib
@@ -62,7 +68,7 @@ ROW_FIELDS = [
     "theta_deg", "gyro_dps", "wheel_l", "wheel_r", "u_l", "u_r", "vbat", "i2c_err",
     "theta_acc_deg", "ax", "ay", "az", "temp", "gx", "gy", "gz",
     "imu_valid", "imu_fault", "state", "fault", "step_us", "paused", "q_depth",
-    "event", "probe",
+    "event", "probe", "seg",
 ]
 
 ARM_MAX_DEG = 5.0      # lgpio: arm only near upright
@@ -119,6 +125,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--kd", type=float, default=0.0, help="duty per deg/s")
     p.add_argument("--max-duty", type=float, default=BAL_MAX_DUTY, help="per-run output limit")
     p.add_argument("--probe-pin", type=int, default=None, help="lgpio: input GPIO wired to a motor pin")
+    p.add_argument("--tilt-plan", default=DEFAULT_PLAN, help="lgpio: <deg>:<s>,... or 'none'")
+    p.add_argument("--tilt-tol", type=float, default=DEFAULT_TOL_DEG, help="lgpio: band [deg]")
     p.add_argument("--pause-at", type=float, default=None, help="seconds")
     p.add_argument("--pause-ms", type=float, default=100.0)
     p.add_argument("--inject-i2c-at", type=float, default=None, help="seconds")
@@ -136,6 +144,11 @@ def check_args(a) -> list[str]:
             p.append("--drive lgpio needs --kp")
         if a.inject_i2c_at is not None or a.pause_at is not None:
             p.append("fault injection is for the null drive only")
+        if a.tilt_plan != "none":
+            try:
+                TiltGuide(parse_plan(a.tilt_plan), a.tilt_tol)
+            except ValueError as e:
+                p.append(str(e))
     elif a.probe_pin is not None or a.switch is not None:
         p.append("--probe-pin and --switch are for --drive lgpio")
     if a.kp is None and a.kd:
@@ -187,6 +200,18 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         lg.gpio_claim_input(probe_h, a.probe_pin)
     core = BalanceCore(monitor, calib, drive, controller)
     core.prepare(time.monotonic())
+    guide = TiltGuide(parse_plan(a.tilt_plan), a.tilt_tol) if real and a.tilt_plan != "none" else None
+    shown = {"theta": None, "on": False}  # read by the display thread only
+    stop_display = threading.Event()
+
+    def display():
+        while not stop_display.wait(0.2):
+            if shown["on"] and guide is not None:
+                print("\r" + guide.prompt(shown["theta"]) + "   ", end="", flush=True)
+
+    disp = threading.Thread(target=display, name="display", daemon=True)
+    if guide is not None:
+        disp.start()
 
     n_ticks = int(round(a.duration * a.rate))
     post_ticks = int(round(POST_STOP_S * a.rate))
@@ -262,7 +287,16 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
 
             s = core.step(t_start / 1e9)
             if real and s.state == FAULT and stop_tick is None:
+                shown["on"] = False
+                print()
                 stop_now(tick, f"fault {s.fault}")
+            seg = ""
+            if guide is not None and s.state == ARMED and s.theta_deg is not None:
+                seg = guide.label
+                if guide.update(s.theta_deg, s.u[0], (dt_ms or 0.0) / 1e3) == "next":
+                    event = event or "next"
+                    events.append({"tick": tick, "event": "next", "to": guide.label})
+                shown["theta"], shown["on"] = s.theta_deg, True
             step_us = (time.monotonic_ns() - t_start) / 1e3
             if first_ready is None and monitor.ready:
                 first_ready = tick
@@ -294,7 +328,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                 cell(s.theta_deg), cell(s.gyro_dps), "", "", s.u[0], s.u[1], "", monitor.counts["i2c"],
                 cell(s.theta_acc_deg), *raw_cells,
                 int(s.reading.valid), s.reading.fault, s.state, s.fault, f"{step_us:.1f}",
-                paused, log.q.qsize(), event, probe,
+                paused, log.q.qsize(), event, probe, seg,
             ])
             if dt_ms is not None:
                 dts.append(dt_ms)
@@ -313,6 +347,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         aborted = "KeyboardInterrupt"
         print("STOPPED  Ctrl-C: estop now")
     finally:
+        stop_display.set()
         if real:
             drive.close()  # estop (again, harmless) + release
             if probe_h is not None:
@@ -339,6 +374,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         "aborted": aborted, "events": events,
         "drive_writes": drive.writes, "drive_clipped": drive.clipped,
         "pd_clipped": pd.clipped if pd else None,
+        "tilt_guide": guide.summary() if guide else None,
         "probe": None if probe_h is None else {
             "pin": a.probe_pin, "high_ticks_while_armed": probe_hi_armed,
             "ticks_after_stop": probe_n_after, "high_ticks_after_stop": probe_hi_after},
@@ -399,6 +435,12 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                             f"got {core.state} {core.fault!r} at {fault_tick}")
     if real and core.state == FAULT and stop_tick is None:
         problems.append("FAULT without estop")
+    if guide is not None and aborted is None and armed_tick is not None:
+        if not guide.done:
+            problems.append(f"tilt plan not completed: {guide.summary()['steps_completed']} of "
+                            f"{len(guide.plan)} steps held")
+        elif core.fault != "fall":
+            problems.append("tilt plan completed but no fall cut-off happened")
     if probe_h is not None and stop_tick is not None:
         if probe_hi_armed == 0:
             problems.append(f"probe GPIO{a.probe_pin} never saw HIGH while armed (no positive control)")
