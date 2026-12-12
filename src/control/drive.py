@@ -22,12 +22,34 @@ Stop paths (from the lgpio source, checked on pins by the loopback test):
 from __future__ import annotations
 
 import math
+import os
+import signal
+import sys
 
 from hw.limits import MOTOR_MAX_DUTY, clamp
 
 PWM_FREQ_HZ = 1000
 MOTOR_PINS = ((12, 13), (18, 19))  # (A, B) for M1 (u_l), M2 (u_r)
 ALL_PINS = tuple(p for pair in MOTOR_PINS for p in pair)
+HEARTBEAT_ENV = "SUPERVISOR_HB_FD"  # set by src/control/supervisor.py
+
+
+def heartbeat_fd_from_env() -> int | None:
+    """The supervisor's heartbeat pipe, or None when not run under it."""
+    v = os.environ.get(HEARTBEAT_ENV)
+    if v is None:
+        return None
+    fd = int(v)
+    os.set_blocking(fd, False)
+    return fd
+
+
+def exit_on_sigterm() -> None:
+    """Turn SIGTERM into SystemExit so `finally` / `with` runs close() -> estop.
+    (The default SIGTERM action ends the process without running them.)"""
+    def _h(signum, frame):
+        sys.exit(128 + signum)
+    signal.signal(signal.SIGTERM, _h)
 
 
 class NullDrive:
@@ -60,10 +82,12 @@ class EstopLatched(RuntimeError):
 class LgpioDrive:
     """Software-PWM driver for the MDD3A. `lg` is the lgpio module (or a fake)."""
 
-    def __init__(self, lg=None, chip: int = 0, freq_hz: int = PWM_FREQ_HZ):
+    def __init__(self, lg=None, chip: int = 0, freq_hz: int = PWM_FREQ_HZ,
+                 heartbeat_fd: int | None = None):
         if lg is None:
             import lgpio as lg
         self.lg = lg
+        self.heartbeat_fd = heartbeat_fd  # one byte per write() to the supervisor
         self.freq = freq_hz
         self.last = (0.0, 0.0)
         self.writes = 0
@@ -118,7 +142,20 @@ class LgpioDrive:
         self._set_motor(MOTOR_PINS[1], r)
         self.last = (l, r)
         self.writes += 1
+        self._heartbeat()
         return self.last
+
+    def _heartbeat(self) -> None:
+        if self.heartbeat_fd is None:
+            return
+        try:
+            os.write(self.heartbeat_fd, b"h")
+        except BlockingIOError:
+            pass  # pipe full: the supervisor is behind, the last bytes are enough
+        except BrokenPipeError:
+            # supervisor gone: nothing would set the pins LOW if we die -> stop now
+            self.estop()
+            raise
 
     def stop(self) -> None:
         """Normal stop: 0 % duty on every pin (applies at the next PWM cycle)."""

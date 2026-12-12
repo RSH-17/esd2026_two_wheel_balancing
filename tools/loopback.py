@@ -10,6 +10,9 @@ Subcommands (run from the repo root; output goes to logs/runs/2026-12-12-pwm-loo
   run <name>    T0 wiring, T1 duty/frequency, T2 clamp, T3 normal stop,
                 T5 direction change, T4 estop, T4n negative control
   kill <name>   T6: kill -9 the driving process and watch the pin
+  sup <kill|term|stop> <name>
+                S1-S3: same as kill, but the driver runs under src/control/supervisor.py
+                and gets SIGKILL / SIGTERM / SIGSTOP (hang)
   meter <name>  multimeter: hold GPIO12 at fixed duties and type the readings
                 (probe the GPIO12 side of its resistor; positions are asked and logged)
   selftest      analysis functions on synthetic edges (touches no GPIO)
@@ -39,7 +42,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from hw.limits import MOTOR_MAX_DUTY  # noqa: E402
-from src.control.drive import ALL_PINS, MOTOR_PINS, PWM_FREQ_HZ, LgpioDrive  # noqa: E402
+from src.control.drive import (ALL_PINS, MOTOR_PINS, PWM_FREQ_HZ, LgpioDrive,  # noqa: E402
+                               exit_on_sigterm, heartbeat_fd_from_env)
 
 OUT_DIR = ROOT / "logs/runs/2026-12-12-pwm-loopback"
 LOOP = {12: 5, 13: 6, 18: 16, 19: 26}  # output -> input
@@ -590,6 +594,110 @@ def cmd_child():
     d.close()
 
 
+def cmd_child_sup():
+    """Driver under the supervisor: GPIO12 50 %, written at 200 Hz (heartbeats)."""
+    exit_on_sigterm()
+    with LgpioDrive(heartbeat_fd=heartbeat_fd_from_env()) as d:
+        d.write(0.5, 0.0)
+        print(f"READY {os.getpid()}", flush=True)
+        nxt = time.monotonic()
+        end = nxt + 60
+        while time.monotonic() < end:
+            d.write(0.5, 0.0)
+            nxt += 1.0 / LOOP_HZ
+            time.sleep(max(0.0, nxt - time.monotonic()))
+
+
+SUP_MODES = {"kill": signal.SIGKILL, "term": signal.SIGTERM, "stop": signal.SIGSTOP}
+
+
+def cmd_sup(mode, name):
+    import lgpio as lg
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    answers = confirm()
+    if answers is None:
+        return 2
+    sig = SUP_MODES[mode]
+    meta = {"name": name, "mode": mode, "signal": int(sig), "start": now_str(), "confirm": answers,
+            "git": git_state(), "lgpio_module_version": lgpio_version(lg),
+            "kernel": platform.release(), "vbat": "n/a (no battery connected)"}
+    inp = LOOP[12]
+    h = lg.gpiochip_open(0)
+    res = []
+    try:
+        lg.gpio_claim_input(h, inp, lg.SET_PULL_DOWN)
+        for k in range(KILL_TRIALS):
+            rp = OUT_DIR / f"{name}-sup{k}.json"
+            p = subprocess.Popen([sys.executable, "-m", "src.control.supervisor", "--report", str(rp),
+                                  "--", sys.executable, str(Path(__file__).resolve()), "_child_sup"],
+                                 cwd=ROOT, stdout=subprocess.PIPE, text=True)
+            line = p.stdout.readline().strip().split()
+            if len(line) != 2 or line[0] != "READY":
+                p.kill()
+                p.wait()
+                print(f"child did not start (got {line!r}); stopping.")
+                meta["error"] = f"child did not start: {line!r}"
+                break
+            gpid = int(line[1])
+            time.sleep(0.1 + random.random() * 0.001)
+            pre = poll(lg, h, (inp,), 0.02)
+            t_cmd = time.monotonic_ns()
+            os.kill(gpid, sig)
+            post = poll(lg, h, (inp,), 0.5, t0_ns=t_cmd)
+            try:
+                sup_rc = p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                sup_rc = "timeout"
+            try:
+                rep = json.loads(rp.read_text())
+            except Exception as e:
+                rep = {"error": repr(e)}
+            lat = after_ms(t_cmd, post["last"][inp]) or 0.0
+            low_ok = isinstance(rep.get("low"), dict) and all(v is True for v in rep["low"].values()) \
+                and len(rep["low"]) == len(ALL_PINS)
+            res.append({"trial": k, "pre_high": pre["nhigh"][inp], "last_high_ms": lat,
+                        "final": post["final"][inp], "high_frac": post["nhigh"][inp] / max(1, post["n"]),
+                        "n": post["n"], "max_gap_us": post["max_gap_us"], "sup_rc": sup_rc,
+                        "sup_cause": rep.get("cause"), "sup_detect_to_low_ms": rep.get("detect_to_low_ms"),
+                        "sup_child_rc": rep.get("child_returncode"), "sup_heartbeats": rep.get("heartbeats"),
+                        "sup_low": rep.get("low"),
+                        "pass": pre["nhigh"][inp] > 0 and lat <= KILL_MAX_MS
+                        and post["final"][inp] == 0 and low_ok})
+            time.sleep(0.05)
+        lg.gpio_claim_output(h, 12, 0)  # leave the pin LOW whatever happened
+        lg.gpio_write(h, 12, 0)
+        time.sleep(0.005)
+        meta["after_cleanup_input_level"] = lg.gpio_read(h, inp)
+        lg.gpio_free(h, 12)
+    finally:
+        try:
+            lg.gpio_free(h, inp)
+        except Exception:
+            pass
+        lg.gpiochip_close(h)
+    meta["end"] = now_str()
+    npass = sum(r["pass"] for r in res)
+    s = {"S": f"{npass}/{len(res)}", "final_high": f"{sum(r['final'] == 1 for r in res)}/{len(res)}",
+         "premise_pwm_seen": bool(res) and all(r["pre_high"] > 0 for r in res),
+         "complete": len(res) == KILL_TRIALS}
+    rc = 0 if (s["complete"] and npass == len(res) and s["premise_pwm_seen"]) else 1
+    write_json(OUT_DIR / f"{name}-meta.json", meta)
+    write_json(OUT_DIR / f"{name}-result.json", {"summary": s, "detail": res})
+    print(f"\n== {name} summary (supervisor, {mode}) ==")
+    for key, v in s.items():
+        print(f"  {key}: {v}")
+    for r in res:
+        sd = r["sup_detect_to_low_ms"]
+        print(f'   trial {r["trial"]}: final {r["final"]} high_frac {r["high_frac"]:.3f} '
+              f'last_high {r["last_high_ms"]:.3f} ms gap {r["max_gap_us"]:.1f} us | sup: {r["sup_cause"]}, '
+              f'child rc {r["sup_child_rc"]}, detect->LOW {sd if sd is None else round(sd, 3)} ms '
+              f'{"PASS" if r["pass"] else "FAIL"}')
+    print(f"  input after cleanup: {meta.get('after_cleanup_input_level')}")
+    print(f"exit {rc}")
+    return rc
+
+
 def cmd_kill(name):
     import lgpio as lg
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -775,6 +883,15 @@ def main(argv):
     if len(argv) >= 1 and argv[0] == "_child":
         cmd_child()
         return 0
+    if len(argv) >= 1 and argv[0] == "_child_sup":
+        cmd_child_sup()
+        return 0
+    if len(argv) == 3 and argv[0] == "sup" and argv[1] in SUP_MODES:
+        name = argv[2]
+        if any((OUT_DIR).glob(f"{name}-*")):
+            print(f"{name}: files already exist in {OUT_DIR}; pick a new name (nothing is overwritten).")
+            return 2
+        return cmd_sup(argv[1], name)
     if len(argv) == 2 and argv[0] in ("run", "kill", "meter"):
         name = argv[1]
         if any((OUT_DIR).glob(f"{name}-*")) or (OUT_DIR / f"{name}.csv").exists():

@@ -8,6 +8,7 @@ is the loopback test's job (AGENTS.md section 3-8).
 """
 
 import math
+import os
 import unittest
 
 from hw.limits import MOTOR_MAX_DUTY
@@ -191,6 +192,30 @@ class LgpioDriveTest(unittest.TestCase):
         self.lg.fail_on = ("pwm", 18)
         with self.assertRaises(RuntimeError):
             self.d.estop()
+
+    def test_heartbeat_one_byte_per_write(self):
+        r, w = os.pipe()
+        try:
+            d = LgpioDrive(lg=FakeLg(), heartbeat_fd=w)
+            for _ in range(3):
+                d.write(0.1, 0.1)
+            self.assertEqual(os.read(r, 100), b"hhh")
+        finally:
+            os.close(r)
+            os.close(w)
+
+    def test_heartbeat_to_dead_supervisor_estops(self):
+        r, w = os.pipe()
+        os.close(r)  # supervisor gone
+        lg = FakeLg()
+        d = LgpioDrive(lg=lg, heartbeat_fd=w)
+        try:
+            with self.assertRaises(BrokenPipeError):
+                d.write(0.4, 0.4)
+            self.assertTrue(d.estopped)
+            self.assertEqual(pwm_state(lg.calls), {p: ("low",) for p in ALL_PINS})
+        finally:
+            os.close(w)
 
     def test_non_finite_command_estops(self):
         for bad in (math.nan, math.inf, -math.inf):
