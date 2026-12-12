@@ -117,11 +117,11 @@ def poll(lg, h, pins, dur_s, t0_ns=None, on_iter=None):
     prev = None
     final = {}
     while True:
+        if on_iter:
+            on_iter(time.monotonic_ns())  # writes first, so the sample time below is after them
         t = time.monotonic_ns()
         if t >= end:
             break
-        if on_iter:
-            on_iter(t)
         allh = True
         for p in pins:
             v = lg.gpio_read(h, p)
@@ -167,6 +167,11 @@ def expected_pin_and_pct(u, motor):
     if pct == 0:
         return None, 0.0
     return (a if u > 0 else b), pct
+
+
+def lgpio_version(lg):
+    v = lg.get_module_version()  # 0.2.0.0 returns a str ('lgpio.py_0.2.0.0'), not an int
+    return v if isinstance(v, str) else hex(v)
 
 
 def write_json(path, obj):
@@ -415,7 +420,7 @@ def cmd_run(name):
     if answers is None:
         return 2
     meta = {"name": name, "start": now_str(), "confirm": answers, "git": git_state(),
-            "lgpio_module_version": hex(lg.get_module_version()),
+            "lgpio_module_version": lgpio_version(lg),
             "kernel": platform.release(), "pwm_freq_hz": PWM_FREQ_HZ,
             "motor_max_duty": MOTOR_MAX_DUTY, "loop_hz": LOOP_HZ, "loop_map": LOOP,
             "vbat": "n/a (no battery connected)"}
@@ -545,7 +550,7 @@ def cmd_kill(name):
     if answers is None:
         return 2
     meta = {"name": name, "start": now_str(), "confirm": answers, "git": git_state(),
-            "lgpio_module_version": hex(lg.get_module_version()), "kernel": platform.release(),
+            "lgpio_module_version": lgpio_version(lg), "kernel": platform.release(),
             "vbat": "n/a (no battery connected)"}
     inp = LOOP[12]
     h = lg.gpiochip_open(0)
@@ -627,7 +632,7 @@ def cmd_meter(name):
     if answers is None:
         return 2
     meta = {"name": name, "start": now_str(), "confirm": answers, "git": git_state(),
-            "lgpio_module_version": hex(lg.get_module_version()),
+            "lgpio_module_version": lgpio_version(lg),
             "where": "GPIO12 (header pin 32) to GND, DC volts", "vbat": "n/a"}
     rows = []
     for c in range(METER_CYCLES):
@@ -698,6 +703,9 @@ def cmd_selftest():
     checks.append(("one failed trial makes the run fail", s["all_pass"] is False))
     s = summarize({"T0": {"pass": True}, "T3": [{"pass": True}], "T4n": [{"stuck_high": True}]})
     checks.append(("all good passes", s["all_pass"] is True))
+    import lgpio  # import only; no chip is opened
+    checks.append(("meta: lgpio version readable", isinstance(lgpio_version(lgpio), str)))
+    json.dumps({"v": lgpio_version(lgpio), "git": git_state(), "t": now_str()})
     for n, ok in checks:
         print(f"  {'OK ' if ok else 'BAD'} {n}")
     good = sum(ok for _, ok in checks)
