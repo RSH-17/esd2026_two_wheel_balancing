@@ -1,7 +1,21 @@
-"""Drive outputs. Stage 1 has only NullDrive, which touches no GPIO.
+"""Drive outputs.
 
-A real driver must offer the same write()/stop() and be approved separately
-(AGENTS.md section 3).
+NullDrive touches no GPIO. LgpioDrive drives the MDD3A inputs with lgpio
+software PWM (decision 2026-11-30 02:24). Both offer write()/stop(); a real
+driver also has estop() and close() (AGENTS.md section 3).
+
+Pin map (MDD3A wiring, 2026-11-30): M1 = GPIO 12 (A) / 13 (B),
+M2 = GPIO 18 (A) / 19 (B). u > 0 drives the A pin, u < 0 the B pin.
+u_l -> M1 and u_r -> M2 is an assumption until the wheel test checks it.
+
+Stop paths (from the lgpio source, checked on pins by the loopback test):
+  - normal stop / zero command: 0 % duty. Every pin always keeps an active
+    0 % PWM so the lgpio PWM thread never sleeps (it sleeps up to 20 ms
+    when no PWM is active).
+  - direction change: the old pin is turned off, written LOW, then put back
+    to 0 % PWM, before the new pin starts, so A and B are never HIGH together.
+  - estop: PWM off, then LOW (turning PWM off alone can leave the pin HIGH).
+    Latched: write() raises until a new driver is made.
 """
 
 from __future__ import annotations
@@ -9,6 +23,10 @@ from __future__ import annotations
 import math
 
 from hw.limits import MOTOR_MAX_DUTY, clamp
+
+PWM_FREQ_HZ = 1000
+MOTOR_PINS = ((12, 13), (18, 19))  # (A, B) for M1 (u_l), M2 (u_r)
+ALL_PINS = tuple(p for pair in MOTOR_PINS for p in pair)
 
 
 class NullDrive:
@@ -32,3 +50,125 @@ class NullDrive:
 
     def stop(self) -> None:
         self.last = (0.0, 0.0)
+
+
+class EstopLatched(RuntimeError):
+    pass
+
+
+class LgpioDrive:
+    """Software-PWM driver for the MDD3A. `lg` is the lgpio module (or a fake)."""
+
+    def __init__(self, lg=None, chip: int = 0, freq_hz: int = PWM_FREQ_HZ):
+        if lg is None:
+            import lgpio as lg
+        self.lg = lg
+        self.freq = freq_hz
+        self.last = (0.0, 0.0)
+        self.writes = 0
+        self.clipped = 0
+        self.estopped = False
+        self._duty = {}  # pin -> percent currently set
+        self._closed = False
+        self.h = lg.gpiochip_open(chip)
+        try:
+            for pin in ALL_PINS:
+                lg.gpio_claim_output(self.h, pin, 0)
+            for pin in ALL_PINS:
+                self._pwm(pin, 0.0)
+        except Exception:
+            self._release()
+            raise
+
+    # -- low level ---------------------------------------------------------
+    def _pwm(self, pin: int, percent: float) -> None:
+        if self._duty.get(pin) == percent:
+            return  # unchanged: restarting the PWM every tick would shift its phase
+        self.lg.tx_pwm(self.h, pin, self.freq, percent)
+        self._duty[pin] = percent
+
+    def _hard_low(self, pin: int) -> None:
+        self.lg.tx_pwm(self.h, pin, 0, 0)  # PWM off (does not write LOW by itself)
+        self.lg.gpio_write(self.h, pin, 0)
+        self._duty.pop(pin, None)
+
+    def _set_motor(self, pins: tuple[int, int], u: float) -> None:
+        a, b = pins
+        on, off = (a, b) if u > 0 else (b, a)
+        percent = abs(u) * 100.0
+        if percent > 0 and self._duty.get(off, 0.0) > 0:
+            self._hard_low(off)       # direction change: old side LOW first
+            self._pwm(off, 0.0)
+        elif percent == 0:
+            self._pwm(off, 0.0)
+        self._pwm(on, percent)
+
+    # -- public ------------------------------------------------------------
+    def write(self, u_l: float, u_r: float) -> tuple[float, float]:
+        if self.estopped:
+            raise EstopLatched("estop latched; make a new driver")
+        if not (math.isfinite(u_l) and math.isfinite(u_r)):
+            self.estop()
+            raise ValueError(f"non-finite command: {u_l!r}, {u_r!r}")
+        l, cl = clamp(u_l, -MOTOR_MAX_DUTY, MOTOR_MAX_DUTY, "u_l")
+        r, cr = clamp(u_r, -MOTOR_MAX_DUTY, MOTOR_MAX_DUTY, "u_r")
+        self.clipped += int(cl or cr)
+        self._set_motor(MOTOR_PINS[0], l)
+        self._set_motor(MOTOR_PINS[1], r)
+        self.last = (l, r)
+        self.writes += 1
+        return self.last
+
+    def stop(self) -> None:
+        """Normal stop: 0 % duty on every pin (applies at the next PWM cycle)."""
+        if self.estopped:
+            return
+        for pin in ALL_PINS:
+            self._pwm(pin, 0.0)
+        self.last = (0.0, 0.0)
+
+    def estop(self) -> None:
+        """Emergency stop: PWM off then LOW on every pin. Latches."""
+        self.estopped = True
+        errors = []
+        for pin in ALL_PINS:  # turn every PWM off before writing any LOW
+            try:
+                self.lg.tx_pwm(self.h, pin, 0, 0)
+            except Exception as e:  # keep going: the other pins must still stop
+                errors.append(e)
+        for pin in ALL_PINS:
+            try:
+                self.lg.gpio_write(self.h, pin, 0)
+            except Exception as e:
+                errors.append(e)
+        self._duty.clear()
+        self.last = (0.0, 0.0)
+        if errors:
+            raise RuntimeError(f"estop: {len(errors)} lgpio call(s) failed: {errors[0]!r}")
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        try:
+            self.estop()
+        finally:
+            self._release()
+
+    def _release(self) -> None:
+        self._closed = True
+        for pin in ALL_PINS:
+            try:
+                self.lg.gpio_free(self.h, pin)
+            except Exception:
+                pass
+        try:
+            self.lg.gpiochip_close(self.h)
+        except Exception:
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
