@@ -13,8 +13,10 @@
   - --probe-pin N reads an input wired to a motor output every tick (stop
     checked on the pin, AGENTS.md 3-8);
   - --tilt-plan "+10:3,0:2,-10:3,0:2" (default) guides the hand tilt after
-    arming: hold each angle (+-TOL) for its seconds, then tilt forward past the
-    fall limit. A display thread shows theta / target / time left every 0.2 s;
+    arming: a second Enter starts it; then hold each angle (+-TOL) for its
+    seconds, with no time limit to reach it, then tilt forward past the fall
+    limit. A display thread prints a banner at each step and refreshes
+    theta / target / in-band time left every 0.2 s;
     the segment is logged in column `seg`. Not completing the plan, or no fall
     cut-off after it, fails the run.
 Disk writes happen in the log thread reused from loop_bench.
@@ -205,9 +207,14 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
     stop_display = threading.Event()
 
     def display():
+        last = None
         while not stop_display.wait(0.2):
             if shown["on"] and guide is not None:
-                print("\r" + guide.prompt(shown["theta"]) + "   ", end="", flush=True)
+                key = (guide.started, guide.i)
+                if key != last:
+                    print("\n" + guide.banner(), flush=True)
+                    last = key
+                print("\r" + guide.prompt(shown["theta"]) + "      ", end="", flush=True)
 
     disp = threading.Thread(target=display, name="display", daemon=True)
     if guide is not None:
@@ -269,6 +276,11 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                             core.disarm("abort")
                             stop_now(tick, "q typed")
                             event = "q"
+                    elif (text == "" and guide is not None and armed_tick is not None
+                          and not guide.started and stop_tick is None):
+                        guide.start()
+                        event = "plan_start"
+                        events.append({"tick": tick, "event": "plan_start", "theta": core.theta})
                     elif text == "" and armed_tick is None and stop_tick is None:
                         why = []
                         if not monitor.ready:
@@ -282,7 +294,8 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                             events.append({"tick": tick, "event": "arm_refused", "why": why})
                         else:
                             armed_tick, event = tick, "arm"
-                            print(f"ARMED  at tick {tick}, theta {core.theta:.2f} deg. q + Enter stops.")
+                            print(f"ARMED  at tick {tick}, theta {core.theta:.2f} deg. q + Enter stops.",
+                                  flush=True)
                             events.append({"tick": tick, "event": "arm", "theta": core.theta})
 
             s = core.step(t_start / 1e9)
@@ -436,7 +449,9 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
     if real and core.state == FAULT and stop_tick is None:
         problems.append("FAULT without estop")
     if guide is not None and aborted is None and armed_tick is not None:
-        if not guide.done:
+        if not guide.started:
+            problems.append("tilt plan never started (no second Enter)")
+        elif not guide.done:
             problems.append(f"tilt plan not completed: {guide.summary()['steps_completed']} of "
                             f"{len(guide.plan)} steps held")
         elif core.fault != "fall":
