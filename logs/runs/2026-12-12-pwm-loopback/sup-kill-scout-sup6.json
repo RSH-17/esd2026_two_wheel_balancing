@@ -1,0 +1,19 @@
+{
+ "child_pid": 3875,
+ "argv": [
+  "/usr/bin/python3",
+  "/home/ryu/esd2026_two_wheel_balancing/tools/loopback.py",
+  "_child_sup"
+ ],
+ "heartbeats": 26,
+ "cause": "child exited",
+ "child_returncode": -9,
+ "low": {
+  "12": true,
+  "13": true,
+  "18": true,
+  "19": true
+ },
+ "detect_to_low_ms": 0.349143,
+ "reap_to_low_ms": 0.260718
+}

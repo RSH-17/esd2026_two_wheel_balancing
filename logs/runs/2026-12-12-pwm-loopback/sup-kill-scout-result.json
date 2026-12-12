@@ -1,0 +1,220 @@
+{
+ "summary": {
+  "S": "10/10",
+  "final_high": "0/10",
+  "premise_pwm_seen": true,
+  "complete": true
+ },
+ "detail": [
+  {
+   "trial": 0,
+   "pre_high": 708,
+   "last_high_ms": 2.856422,
+   "final": 0,
+   "high_frac": 0.004834318101835559,
+   "n": 53989,
+   "max_gap_us": 230.238,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.300459,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 1,
+   "pre_high": 680,
+   "last_high_ms": 3.305804,
+   "final": 0,
+   "high_frac": 0.005905217521303633,
+   "n": 53512,
+   "max_gap_us": 134.424,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.312514,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 2,
+   "pre_high": 659,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54775,
+   "max_gap_us": 119.35,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.309774,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 3,
+   "pre_high": 684,
+   "last_high_ms": 3.04029,
+   "final": 0,
+   "high_frac": 0.00542832599199459,
+   "n": 54713,
+   "max_gap_us": 139.757,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.306773,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 4,
+   "pre_high": 694,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54684,
+   "max_gap_us": 274.051,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.323273,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 5,
+   "pre_high": 702,
+   "last_high_ms": 2.642629,
+   "final": 0,
+   "high_frac": 0.004331061201366934,
+   "n": 54721,
+   "max_gap_us": 169.405,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.353088,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 6,
+   "pre_high": 706,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54469,
+   "max_gap_us": 169.442,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.349143,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 7,
+   "pre_high": 629,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54746,
+   "max_gap_us": 125.239,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.311958,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 8,
+   "pre_high": 703,
+   "last_high_ms": 0.0,
+   "final": 0,
+   "high_frac": 0.0,
+   "n": 54701,
+   "max_gap_us": 106.054,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.344032,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  },
+  {
+   "trial": 9,
+   "pre_high": 680,
+   "last_high_ms": 2.974735,
+   "final": 0,
+   "high_frac": 0.004389912385430634,
+   "n": 54443,
+   "max_gap_us": 121.628,
+   "sup_rc": 137,
+   "sup_cause": "child exited",
+   "sup_detect_to_low_ms": 0.351291,
+   "sup_child_rc": -9,
+   "sup_heartbeats": 26,
+   "sup_low": {
+    "12": true,
+    "13": true,
+    "18": true,
+    "19": true
+   },
+   "pass": true
+  }
+ ]
+}
