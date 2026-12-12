@@ -5,8 +5,14 @@ software PWM (decision 2026-11-30 02:24). Both offer write()/stop(); a real
 driver also has estop() and close() (AGENTS.md section 3).
 
 Pin map (MDD3A wiring, 2026-11-30): M1 = GPIO 12 (A) / 13 (B),
-M2 = GPIO 18 (A) / 19 (B). u > 0 drives the A pin, u < 0 the B pin.
-u_l -> M1 and u_r -> M2 is an assumption until the wheel test checks it.
+M2 = GPIO 18 (A) / 19 (B). A pin-level command p > 0 drives the A pin, p < 0
+the B pin.
+
+Sign (AGENTS.md 8-B: forward = +): write() takes u > 0 = wheel turns the
+robot forward (+X). p = MOTOR_SIGN * u is applied here and nowhere else.
+M2 (logs/experiments/2026-12-12-motor-open-loop.md, 3/3 valid runs): u_l -> left
+wheel, u_r -> right wheel, and A-pin drive turned both wheels backward, so
+MOTOR_SIGN = (-1, -1). Pin-level tools (tools/loopback.py) pass sign=(1, 1).
 
 Stop paths (from the lgpio source, checked on pins by the loopback test):
   - normal stop / zero command: 0 % duty. Every pin always keeps an active
@@ -31,6 +37,7 @@ from hw.limits import MOTOR_MAX_DUTY, clamp
 
 PWM_FREQ_HZ = 1000
 MOTOR_PINS = ((12, 13), (18, 19))  # (A, B) for M1 (u_l), M2 (u_r)
+MOTOR_SIGN = (-1, -1)  # pin command = sign * u; u > 0 = forward (M2, 2026-12-13)
 ALL_PINS = tuple(p for pair in MOTOR_PINS for p in pair)
 HEARTBEAT_ENV = "SUPERVISOR_HB_FD"  # set by src/control/supervisor.py
 
@@ -84,10 +91,13 @@ class LgpioDrive:
     """Software-PWM driver for the MDD3A. `lg` is the lgpio module (or a fake)."""
 
     def __init__(self, lg=None, chip: int = 0, freq_hz: int = PWM_FREQ_HZ,
-                 heartbeat_fd: int | None = None):
+                 heartbeat_fd: int | None = None, sign: tuple[int, int] = MOTOR_SIGN):
         if lg is None:
             import lgpio as lg
+        if any(x not in (1, -1) for x in sign) or len(sign) != 2:
+            raise ValueError(f"sign must be two of +1/-1, got {sign!r}")
         self.lg = lg
+        self.sign = tuple(sign)
         self.heartbeat_fd = heartbeat_fd  # one byte per write() to the supervisor
         self.freq = freq_hz
         self.last = (0.0, 0.0)
@@ -139,9 +149,9 @@ class LgpioDrive:
         l, cl = clamp(u_l, -MOTOR_MAX_DUTY, MOTOR_MAX_DUTY, "u_l")
         r, cr = clamp(u_r, -MOTOR_MAX_DUTY, MOTOR_MAX_DUTY, "u_r")
         self.clipped += int(cl or cr)
-        self._set_motor(MOTOR_PINS[0], l)
-        self._set_motor(MOTOR_PINS[1], r)
-        self.last = (l, r)
+        self._set_motor(MOTOR_PINS[0], self.sign[0] * l)
+        self._set_motor(MOTOR_PINS[1], self.sign[1] * r)
+        self.last = (l, r)  # in the u convention (u > 0 = forward), as logged
         self.writes += 1
         self._heartbeat()
         return self.last

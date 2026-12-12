@@ -87,7 +87,7 @@ def pwm_state(calls):
 class LgpioDriveTest(unittest.TestCase):
     def setUp(self):
         self.lg = FakeLg()
-        self.d = LgpioDrive(lg=self.lg)
+        self.d = LgpioDrive(lg=self.lg, sign=(1, 1))  # pin-level tests: p = u
         self.n0 = len(self.lg.calls)
 
     def test_init_claims_low_then_zero_pwm_on_all_pins(self):

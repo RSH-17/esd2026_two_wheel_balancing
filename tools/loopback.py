@@ -46,6 +46,7 @@ from src.control.drive import (ALL_PINS, MOTOR_PINS, PWM_FREQ_HZ, LgpioDrive,  #
                                exit_on_sigterm, heartbeat_fd_from_env)
 
 OUT_DIR = ROOT / "logs/runs/2026-12-12-pwm-loopback"
+PIN_SIGN = (1, 1)  # pin-level tool: u > 0 drives the A pin (no forward/backward sign)
 LOOP = {12: 5, 13: 6, 18: 16, 19: 26}  # output -> input
 INPUTS = tuple(LOOP.values())
 LOOP_HZ = 200  # write cadence that emulates the control loop
@@ -385,7 +386,7 @@ def t4_estop(lg, h):
     for pin in ALL_PINS:
         inp = LOOP[pin]
         for k in range(TRIALS):
-            d = LgpioDrive(lg=lg)
+            d = LgpioDrive(lg=lg, sign=PIN_SIGN)
             try:
                 d.write(*u_for_pin(pin))
                 time.sleep(0.1 + random.random() * 0.001)
@@ -471,7 +472,7 @@ def _run_stages(lg, out, name, meta, res):
             print("T0 FAILED: wiring does not match; stopping.")
             return finish(out, name, meta, res, 1)
         free_inputs(lg, h)
-        drive = LgpioDrive(lg=lg)
+        drive = LgpioDrive(lg=lg, sign=PIN_SIGN)
         try:
             print("T1/T2 duty, frequency, clamp ...", flush=True)
             res["T1"], res["T1_diag"] = t1_duty(lg, h, drive, out, name)
@@ -587,7 +588,7 @@ def print_summary(name, s, res):
 
 # ---------------------------------------------------------------- T6 kill
 def cmd_child():
-    d = LgpioDrive()
+    d = LgpioDrive(sign=PIN_SIGN)
     d.write(0.5, 0.0)  # GPIO12 at 50 %
     print("READY", flush=True)
     time.sleep(60)
@@ -597,7 +598,7 @@ def cmd_child():
 def cmd_child_sup():
     """Driver under the supervisor: GPIO12 50 %, written at 200 Hz (heartbeats)."""
     exit_on_sigterm()
-    with LgpioDrive(heartbeat_fd=heartbeat_fd_from_env()) as d:
+    with LgpioDrive(heartbeat_fd=heartbeat_fd_from_env(), sign=PIN_SIGN) as d:
         d.write(0.5, 0.0)
         print(f"READY {os.getpid()}", flush=True)
         nxt = time.monotonic()
@@ -807,7 +808,7 @@ def cmd_meter(name):
             lg.gpio_write(h, 12, 0)
             lg.gpio_free(h, 12)
             lg.gpiochip_close(h)
-        with LgpioDrive() as d:
+        with LgpioDrive(sign=PIN_SIGN) as d:
             for duty in METER_DUTIES:
                 d.write(duty, 0.0)
                 v = ask_volts(f"[cycle {c + 1}] GPIO12 at {duty * 100:.0f} %: reading [V]: ")
