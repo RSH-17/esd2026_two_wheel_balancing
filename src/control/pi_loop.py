@@ -1,6 +1,17 @@
-"""Stage-1 Pi-only control loop: IMU -> tilt -> NullDrive at 200 Hz, ROS off.
+"""Pi-only control loop: IMU -> tilt -> PD -> drive at 200 Hz, ROS off.
 
-No GPIO is used and the command is always 0 (there is no control law yet).
+--drive null (default): no GPIO. The command is 0 unless --kp/--kd are given
+  (a dry run of the PD law on the real IMU), and --arm arms automatically.
+--drive lgpio: real MDD3A outputs (AGENTS.md 3, 8-B). Then:
+  - the loop always runs under src/control/supervisor.py (re-executes itself
+    under it; report <out>-sup.json), after start-condition questions and the
+    battery voltage (needed with --switch on);
+  - it arms only when Enter is typed, the IMU has settled and |theta| <= ARM_MAX_DEG;
+  - any FAULT (fall beyond FALL_ANGLE_DEG, IMU fault, bad command) or q + Enter
+    or Ctrl-C -> estop (PWM off, then LOW, latched), POST_STOP_S more seconds
+    of logging, then the run ends. Re-arming needs a new run;
+  - --probe-pin N reads an input wired to a motor output every tick (stop
+    checked on the pin, AGENTS.md 3-8).
 Disk writes happen in the log thread reused from loop_bench.
 
 Outputs: <out>.csv (one row per tick) and <out>-meta.json (applied settings).
@@ -13,7 +24,9 @@ Positive controls (AGENTS.md 4-4, 5-4):
   Log row deletion is checked afterwards on a copy of the CSV.
 
 Exit status 1 if the run did not do what it claims (no ticks, lost rows, IMU
-never ready, arming refused, unexpected or undetected fault).
+never ready, arming refused, unexpected or undetected fault, a probe that saw
+HIGH after the stop or never saw HIGH while driving). A fall cut-off is an
+outcome of the run, not a failure; a q / Ctrl-C stop exits 1.
 
 Example:
   python3 -m src.control.pi_loop --duration 60 --out logs/runs/<experiment>/run1
@@ -25,13 +38,20 @@ import argparse
 import json
 import os
 import platform
+import queue
 import statistics
+import subprocess
 import sys
+import threading
 import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
 
 from hw.limits import FALL_ANGLE_DEG, MOTOR_MAX_DUTY
-from src.control.balance_core import ARMED, FAULT, BalanceCore
-from src.control.drive import NullDrive
+from src.control.balance_core import ARMED, FAULT, BalanceCore, PDController, zero_controller
+from src.control.drive import (HEARTBEAT_ENV, MOTOR_SIGN, PWM_FREQ_HZ, LgpioDrive, NullDrive,
+                               exit_on_sigterm, heartbeat_fd_from_env)
 from src.control.loop_bench import LogThread, i2c_clock_hz, pct, read_text
 from src.sensing import imu_monitor as im
 from src.sensing.imu_calib import DEFAULT_PATH, CalibError, load_calib
@@ -42,6 +62,20 @@ ROW_FIELDS = [
     "theta_deg", "gyro_dps", "wheel_l", "wheel_r", "u_l", "u_r", "vbat", "i2c_err",
     "theta_acc_deg", "ax", "ay", "az", "temp", "gx", "gy", "gz",
     "imu_valid", "imu_fault", "state", "fault", "step_us", "paused", "q_depth",
+    "event", "probe",
+]
+
+ARM_MAX_DEG = 5.0      # lgpio: arm only near upright
+POST_STOP_S = 1.0      # lgpio: keep logging (and probing) this long after a stop
+BAL_MAX_DUTY = 0.30    # default per-run output limit (assumption, 2026-12-13 plan)
+VBAT_MIN = 9.9         # pack low-voltage cut-off (assumption, 3.3 V per cell)
+assert BAL_MAX_DUTY <= MOTOR_MAX_DUTY
+
+CONFIRM = [
+    "the hand switch is within reach",
+    "wire insulation and terminals were checked just now",
+    "the floor is non-flammable and 2 m around the robot is clear",
+    "someone will watch the robot for the whole run",
 ]
 
 
@@ -77,50 +111,115 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--duration", type=float, default=60.0, help="seconds")
     p.add_argument("--rate", type=float, default=200.0, help="Hz")
     p.add_argument("--calib", default=DEFAULT_PATH)
-    p.add_argument("--arm", action="store_true", help="arm NullDrive once the IMU has settled")
+    p.add_argument("--arm", action="store_true", help="null drive: arm once the IMU has settled")
+    p.add_argument("--drive", choices=("null", "lgpio"), default="null")
+    p.add_argument("--switch", choices=("on", "off"), help="lgpio: motor switch state (required)")
+    p.add_argument("--setup", help="lgpio: how the robot is held, e.g. stand / tether (required)")
+    p.add_argument("--kp", type=float, default=None, help="duty per deg (PD); omit for zero output")
+    p.add_argument("--kd", type=float, default=0.0, help="duty per deg/s")
+    p.add_argument("--max-duty", type=float, default=BAL_MAX_DUTY, help="per-run output limit")
+    p.add_argument("--probe-pin", type=int, default=None, help="lgpio: input GPIO wired to a motor pin")
     p.add_argument("--pause-at", type=float, default=None, help="seconds")
     p.add_argument("--pause-ms", type=float, default=100.0)
     p.add_argument("--inject-i2c-at", type=float, default=None, help="seconds")
     return p
 
 
-def run(a, device, applied_extra=None) -> int:
-    if os.path.exists(a.out + ".csv") or os.path.exists(a.out + "-meta.json"):
+def check_args(a) -> list[str]:
+    p = []
+    if a.drive == "lgpio":
+        if a.switch is None or not a.setup:
+            p.append("--drive lgpio needs --switch on|off and --setup")
+        if a.arm:
+            p.append("--drive lgpio arms on Enter only; --arm is for the null drive")
+        if a.kp is None:
+            p.append("--drive lgpio needs --kp")
+        if a.inject_i2c_at is not None or a.pause_at is not None:
+            p.append("fault injection is for the null drive only")
+    elif a.probe_pin is not None or a.switch is not None:
+        p.append("--probe-pin and --switch are for --drive lgpio")
+    if a.kp is None and a.kd:
+        p.append("--kd needs --kp")
+    return p
+
+
+def make_controller(a):
+    if a.kp is None:
+        return zero_controller, None
+    pd = PDController(a.kp, a.kd, a.max_duty)
+    return pd, pd
+
+
+def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> int:
+    """lg / lines / start_info are given for --drive lgpio (lines: queue of typed lines)."""
+    out_files = (a.out + ".csv", a.out + "-meta.json")
+    if any(os.path.exists(f) for f in out_files):
         print(f"FAIL  {a.out} already exists; runs are never overwritten")
         return 1
+    bad = check_args(a)
+    if bad:
+        for m in bad:
+            print(f"FAIL  {m}")
+        return 1
+    real = a.drive == "lgpio"
     calib, calib_note = None, ""
     try:
         calib = load_calib(a.calib)
     except CalibError as e:
         calib_note = str(e)
         print(f"NOTE  no usable calibration, tilt not computed: {calib_note}")
-        if a.arm:
-            print("FAIL  --arm needs a measured calibration file")
+        if a.arm or real:
+            print("FAIL  arming needs a measured calibration file")
             return 1
 
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     started = time.strftime("%Y-%m-%d %H:%M:%S %Z")
     dev = InjectI2cError(device)
     monitor = im.ImuMonitor(dev)
-    drive = NullDrive()
-    core = BalanceCore(monitor, calib, drive)
+    controller, pd = make_controller(a)
+    if real:
+        drive = LgpioDrive(lg, heartbeat_fd=heartbeat_fd_from_env())
+    else:
+        drive = NullDrive()
+    probe_h = None
+    if real and a.probe_pin is not None:
+        probe_h = lg.gpiochip_open(0)
+        lg.gpio_claim_input(probe_h, a.probe_pin)
+    core = BalanceCore(monitor, calib, drive, controller)
     core.prepare(time.monotonic())
 
     n_ticks = int(round(a.duration * a.rate))
+    post_ticks = int(round(POST_STOP_S * a.rate))
     period_ns = int(1e9 / a.rate)
     inject_tick = None if a.inject_i2c_at is None else int(a.inject_i2c_at * a.rate)
     pause_tick = None if a.pause_at is None else int(a.pause_at * a.rate)
     dts, works, steps = [], [], []
     ticks = overruns = valid = thetas = pauses = 0
-    first_ready = armed_tick = fault_tick = None
+    first_ready = armed_tick = fault_tick = stop_tick = None
     arm_problems: list[str] = []
+    events: list[dict] = []
+    aborted = None
+    probe_hi_armed = probe_hi_after = probe_n_after = 0
+    end_tick = n_ticks
+
+    def stop_now(tick, why):
+        nonlocal stop_tick, end_tick
+        if stop_tick is not None:
+            return
+        drive.estop()  # PWM off, then LOW; tells the supervisor
+        stop_tick = tick
+        end_tick = min(n_ticks, tick + 1 + post_ticks) if real else end_tick
+        events.append({"tick": tick, "event": f"estop ({why})"})
+        print(f"STOPPED  {why} at tick {tick}: estop done, logging {POST_STOP_S:g} s more")
 
     log = LogThread(a.out + ".csv", ROW_FIELDS)
     log.start()
     try:
         t0 = t_next = time.monotonic_ns()
         t_prev = None
-        for tick in range(n_ticks):
+        tick = 0
+        while tick < end_tick:
+            event = ""
             paused = int(tick == pause_tick)
             if paused:
                 time.sleep(a.pause_ms / 1e3)
@@ -132,16 +231,58 @@ def run(a, device, applied_extra=None) -> int:
             dt_ms = None if t_prev is None else (t_start - t_prev) / 1e6
             t_prev = t_start
 
+            # operator input (lgpio): q = stop, Enter = arm
+            if real and lines is not None:
+                while True:
+                    try:
+                        text = lines.get_nowait()
+                    except queue.Empty:
+                        break
+                    if text.lower() == "q":
+                        if stop_tick is None:
+                            aborted = aborted or "q typed"
+                            core.disarm("abort")
+                            stop_now(tick, "q typed")
+                            event = "q"
+                    elif text == "" and armed_tick is None and stop_tick is None:
+                        why = []
+                        if not monitor.ready:
+                            why.append("IMU not settled")
+                        if core.theta is None or not abs(core.theta) <= ARM_MAX_DEG:
+                            why.append(f"tilt {core.theta} deg is not within {ARM_MAX_DEG} deg")
+                        why = why or core.arm()
+                        if why:
+                            event = "arm_refused"
+                            print(f"  not armed: {why}")
+                            events.append({"tick": tick, "event": "arm_refused", "why": why})
+                        else:
+                            armed_tick, event = tick, "arm"
+                            print(f"ARMED  at tick {tick}, theta {core.theta:.2f} deg. q + Enter stops.")
+                            events.append({"tick": tick, "event": "arm", "theta": core.theta})
+
             s = core.step(t_start / 1e9)
+            if real and s.state == FAULT and stop_tick is None:
+                stop_now(tick, f"fault {s.fault}")
             step_us = (time.monotonic_ns() - t_start) / 1e3
             if first_ready is None and monitor.ready:
                 first_ready = tick
+                if real:
+                    print("IMU settled. Hold the robot upright and press Enter to arm.")
             if a.arm and armed_tick is None and monitor.ready:
                 arm_problems = core.arm()  # tried on ready ticks until it succeeds once, never again
                 if not arm_problems:
                     armed_tick = tick
             if fault_tick is None and s.state == FAULT:
                 fault_tick = tick
+
+            probe = ""
+            if probe_h is not None:
+                probe = lg.gpio_read(probe_h, a.probe_pin)
+                if stop_tick is not None and tick > stop_tick:
+                    probe_n_after += 1
+                    probe_hi_after += int(probe != 0)
+                elif s.state == ARMED:
+                    probe_hi_armed += int(probe != 0)
 
             raw = s.reading.raw
             valid += int(s.reading.valid)
@@ -153,13 +294,14 @@ def run(a, device, applied_extra=None) -> int:
                 cell(s.theta_deg), cell(s.gyro_dps), "", "", s.u[0], s.u[1], "", monitor.counts["i2c"],
                 cell(s.theta_acc_deg), *raw_cells,
                 int(s.reading.valid), s.reading.fault, s.state, s.fault, f"{step_us:.1f}",
-                paused, log.q.qsize(),
+                paused, log.q.qsize(), event, probe,
             ])
             if dt_ms is not None:
                 dts.append(dt_ms)
             works.append(work_us)
             steps.append(step_us)
             ticks += 1
+            tick += 1
 
             t_next += period_ns
             slack = t_next - time.monotonic_ns()
@@ -167,8 +309,20 @@ def run(a, device, applied_extra=None) -> int:
                 time.sleep(slack / 1e9)
             else:
                 overruns += 1
+    except KeyboardInterrupt:
+        aborted = "KeyboardInterrupt"
+        print("STOPPED  Ctrl-C: estop now")
     finally:
-        drive.stop()
+        if real:
+            drive.close()  # estop (again, harmless) + release
+            if probe_h is not None:
+                try:
+                    lg.gpio_free(probe_h, a.probe_pin)
+                    lg.gpiochip_close(probe_h)
+                except Exception:
+                    pass
+        else:
+            drive.stop()
         log.stop()
 
     def dist(xs):
@@ -181,13 +335,23 @@ def run(a, device, applied_extra=None) -> int:
         "valid_ticks": valid, "theta_ticks": thetas, "first_ready_tick": first_ready,
         "imu_fault_counts": monitor.counts, "injected_i2c": dev.injected, "pauses": pauses,
         "armed_tick": armed_tick, "fault_tick": fault_tick, "arm_problems": arm_problems,
-        "final_state": core.state, "final_fault": core.fault,
+        "final_state": core.state, "final_fault": core.fault, "stop_tick": stop_tick,
+        "aborted": aborted, "events": events,
         "drive_writes": drive.writes, "drive_clipped": drive.clipped,
+        "pd_clipped": pd.clipped if pd else None,
+        "probe": None if probe_h is None else {
+            "pin": a.probe_pin, "high_ticks_while_armed": probe_hi_armed,
+            "ticks_after_stop": probe_n_after, "high_ticks_after_stop": probe_hi_after},
     }
     meta = {
         "started": started, "args": vars(a), "argv": sys.argv,
+        "start": start_info,
         "applied": {
-            "rate_hz": a.rate, "drive": "NullDrive", "controller": "zero",
+            "rate_hz": a.rate, "drive": "LgpioDrive" if real else "NullDrive",
+            "controller": {"law": "pd", "kp": a.kp, "kd": a.kd, "max_duty": a.max_duty}
+            if pd else "zero",
+            "motor_sign": MOTOR_SIGN if real else None, "pwm_freq_hz": PWM_FREQ_HZ if real else None,
+            "arm_max_deg": ARM_MAX_DEG if real else None, "post_stop_s": POST_STOP_S if real else None,
             "motor_max_duty": MOTOR_MAX_DUTY, "fall_angle_deg": FALL_ANGLE_DEG,
             "imu_registers_readback": monitor.applied, "i2c_clock_hz": i2c_clock_hz(1),
             "calib": vars(calib) if calib else None, "calib_note": calib_note,
@@ -196,14 +360,14 @@ def run(a, device, applied_extra=None) -> int:
             "frozen_run": im.FROZEN_RUN, "reg_check_every": im.REG_CHECK_EVERY,
             "python": platform.python_version(), "kernel": platform.release(),
             "cpu_governor": read_text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),
-            "vbat": None,  # no motor battery connected in stage 1
+            "vbat": (start_info or {}).get("vbat_before"),
             **(applied_extra or {}),
         },
         "summary": summary,
     }
     with open(a.out + "-meta.json", "w") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
-    print(json.dumps(summary, indent=2))
+    print(json.dumps({k: v for k, v in summary.items() if k != "events"}, indent=2))
 
     # Premise checks (AGENTS.md 5-4)
     problems = []
@@ -215,14 +379,15 @@ def run(a, device, applied_extra=None) -> int:
         problems.append("the IMU never produced a valid reading")
     if calib and thetas == 0:
         problems.append("tilt was never computed")
-    if a.arm and armed_tick is None:
-        problems.append(f"never armed: {arm_problems or 'IMU not ready'}")
+    if (a.arm or real) and armed_tick is None and aborted is None:
+        problems.append(f"never armed: {arm_problems or 'IMU not ready or Enter not typed'}")
     if armed_tick is not None and drive.writes == 0:
         problems.append("armed but no command was written")
     if a.pause_at is not None and pauses != 1:
         problems.append("the pause did not happen")
+    expected_faults = {"fall"} | ({"abort"} if aborted else set())
     if a.inject_i2c_at is None:
-        if monitor.faulted or core.state == FAULT:
+        if monitor.faulted or (core.state == FAULT and core.fault not in expected_faults):
             problems.append(f"unexpected fault: imu={monitor.counts} core={core.fault!r}")
     else:
         if dev.injected != 1 or monitor.counts["i2c"] != 1:
@@ -232,22 +397,113 @@ def run(a, device, applied_extra=None) -> int:
         if a.arm and (core.state, core.fault, fault_tick) != (FAULT, "i2c", inject_tick):
             problems.append(f"expected an i2c FAULT at tick {inject_tick}, "
                             f"got {core.state} {core.fault!r} at {fault_tick}")
+    if real and core.state == FAULT and stop_tick is None:
+        problems.append("FAULT without estop")
+    if probe_h is not None and stop_tick is not None:
+        if probe_hi_armed == 0:
+            problems.append(f"probe GPIO{a.probe_pin} never saw HIGH while armed (no positive control)")
+        if probe_n_after == 0:
+            problems.append("no probe samples after the stop")
+        if probe_hi_after:
+            problems.append(f"probe GPIO{a.probe_pin} HIGH in {probe_hi_after} tick(s) after the stop")
     if problems:
         for msg in problems:
             print(f"FAIL  {msg}")
         return 1
+    if core.fault == "fall":
+        print(f"note  fall cut-off at tick {fault_tick} (|theta| > {FALL_ANGLE_DEG} deg)")
     if core.state == ARMED:
-        print("note  NullDrive was armed until the end of the run")
+        print(f"note  {'LgpioDrive' if real else 'NullDrive'} was armed until the end of the run")
     print(f"done  {a.out}.csv  (now run: python3 tools/check_log.py {a.out}.csv --rate {a.rate:g})")
-    return 0
+    if real:
+        print("      measure the battery at MDD3A VB+/VB- now and report it with the run")
+    return 1 if aborted else 0
 
 
-def main() -> int:
-    a = build_parser().parse_args()
+# ---------------------------------------------------------------- lgpio start
+def git_state():
+    def g(*args):
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    return {"sha": g("rev-parse", "--short", "HEAD"), "dirty": bool(g("status", "--porcelain"))}
+
+
+def ensure_supervised(a, argv, execvp=os.execvp) -> None:
+    """--drive lgpio: re-execute under the stop supervisor unless already under it."""
+    if os.environ.get(HEARTBEAT_ENV) is not None:
+        return
+    cmd = [sys.executable, "-m", "src.control.supervisor", "--report", a.out + "-sup.json",
+           "--", sys.executable, "-m", "src.control.pi_loop", *argv]
+    print("not under the supervisor: starting it now")
+    os.chdir(ROOT)
+    execvp(cmd[0], cmd)
+
+
+def start_conditions(a, read=input):
+    """Asked before any pin is claimed. Returns the start info or None."""
+    print("Start conditions (AGENTS.md 4-8). Answer y only if you checked it now.")
+    print(f"  setup: {a.setup}")
+    stamp = lambda: time.strftime("%Y-%m-%d %H:%M:%S %Z")  # noqa: E731
+    answers = []
+    qs = list(CONFIRM) + [f"the robot is held as stated: {a.setup}",
+                          f"the motor switch is {a.switch.upper()}"]
+    for q in qs:
+        ans = read(f"  {q}? [y/N] ").strip().lower()
+        answers.append({"q": q, "a": ans, "time": stamp()})
+        if ans != "y":
+            print("Not confirmed: nothing was started.")
+            return None
+    v = read("  battery voltage now at MDD3A VB+/VB- [V] (- if not measured): ").strip()
+    answers.append({"q": "vbat_before", "a": v, "time": stamp()})
+    vbat = None
+    if v != "-":
+        try:
+            vbat = float(v)
+        except ValueError:
+            print(f"Not a number: {v!r}. Nothing was started.")
+            return None
+    if a.switch == "on" and (vbat is None or vbat < VBAT_MIN):
+        print(f"Switch ON needs a battery reading of at least {VBAT_MIN} V. Nothing was started.")
+        return None
+    return {"confirm": answers, "vbat_before": vbat, "git": git_state()}
+
+
+class LineReader(threading.Thread):
+    """Puts every typed line into a queue. Daemon: never blocks exit."""
+
+    def __init__(self, q, stream=sys.stdin):
+        super().__init__(name="stdin", daemon=True)
+        self.q = q
+        self.stream = stream
+
+    def run(self):
+        for line in self.stream:
+            self.q.put(line.strip())
+
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    a = build_parser().parse_args(argv)
     from smbus2 import SMBus
     from src.sensing.mpu6050_raw import I2C_BUS
+    if a.drive == "null":
+        with SMBus(I2C_BUS) as bus:
+            return run(a, im.Mpu6050Device(bus), {"i2c_bus": I2C_BUS})
+    bad = check_args(a)
+    if bad or os.path.exists(a.out + ".csv") or os.path.exists(a.out + "-sup.json"):
+        for m in bad or [f"{a.out} already exists; runs are never overwritten"]:
+            print(f"FAIL  {m}")
+        return 1
+    ensure_supervised(a, argv)
+    exit_on_sigterm()
+    info = start_conditions(a)
+    if info is None:
+        return 1
+    import lgpio
+    lines = queue.Queue()
+    LineReader(lines).start()
     with SMBus(I2C_BUS) as bus:
-        return run(a, im.Mpu6050Device(bus), {"i2c_bus": I2C_BUS})
+        return run(a, im.Mpu6050Device(bus), {"i2c_bus": I2C_BUS}, lg=lgpio, lines=lines,
+                   start_info=info)
 
 
 if __name__ == "__main__":

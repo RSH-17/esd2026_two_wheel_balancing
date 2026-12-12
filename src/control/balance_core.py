@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass
 from typing import Callable
 
-from hw.limits import FALL_ANGLE_DEG
+from hw.limits import FALL_ANGLE_DEG, MOTOR_MAX_DUTY
 from src.control.complementary import ComplementaryFilter
 from src.sensing.imu_calib import ImuCalib, accel_theta_deg, gyro_theta_rate_dps
 from src.sensing.imu_monitor import ImuMonitor, ImuReading
@@ -26,6 +26,34 @@ Controller = Callable[[float, float], tuple[float, float]]  # (theta, rate) -> (
 def zero_controller(theta_deg: float, rate_dps: float) -> tuple[float, float]:
     """Stage 1 has no control law yet."""
     return 0.0, 0.0
+
+
+class PDController:
+    """u = kp * theta + kd * rate, the same command to both wheels.
+
+    Signs (AGENTS.md 8-B): theta > 0 and rate > 0 = leaning / falling forward,
+    u > 0 = wheels drive the robot forward (drive.MOTOR_SIGN), so positive
+    gains push the wheels under the body. Output is limited to +-max_duty
+    (a per-run limit at or below hw/limits.py MOTOR_MAX_DUTY); `clipped`
+    counts the ticks that hit it.
+    """
+
+    def __init__(self, kp: float, kd: float, max_duty: float):
+        for name, v in (("kp", kp), ("kd", kd)):
+            if not (math.isfinite(v) and v >= 0):
+                raise ValueError(f"{name} must be finite and >= 0: {v!r}")
+        if not (0 < max_duty <= MOTOR_MAX_DUTY):
+            raise ValueError(f"max_duty must be in (0, {MOTOR_MAX_DUTY}]: {max_duty!r}")
+        self.kp, self.kd, self.max_duty = kp, kd, max_duty
+        self.clipped = 0
+
+    def __call__(self, theta_deg: float, rate_dps: float) -> tuple[float, float]:
+        u = self.kp * theta_deg + self.kd * rate_dps
+        if u > self.max_duty:
+            u, self.clipped = self.max_duty, self.clipped + 1
+        elif u < -self.max_duty:
+            u, self.clipped = -self.max_duty, self.clipped + 1
+        return u, u  # NaN passes through: BalanceCore trips on it
 
 
 @dataclass(frozen=True)
@@ -77,6 +105,10 @@ class BalanceCore:
         if not problems:
             self.state, self.fault = ARMED, ""
         return problems
+
+    def disarm(self, reason: str) -> None:
+        """Stop from outside (operator abort): output 0 and latch FAULT."""
+        self._trip(reason)
 
     def _forget(self) -> None:
         self.theta = None

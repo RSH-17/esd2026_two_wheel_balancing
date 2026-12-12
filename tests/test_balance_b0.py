@@ -1,0 +1,197 @@
+"""B0: motor sign, PD law and the pi_loop real-drive path, with fakes only.
+
+Run from the repo root:
+  python3 -m unittest tests.test_balance_b0 -v
+
+No GPIO and no IMU are touched. The fake lgpio reports a probe input as HIGH
+while the motor pin it is "wired" to has a PWM duty above 0, which is how the
+B1 jumper (motor output -> input GPIO) is meant to be read.
+"""
+
+import io
+import json
+import os
+import queue
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+from hw.limits import MOTOR_MAX_DUTY
+from src.control import balance_core, pi_loop
+from src.control.balance_core import PDController
+from src.control.drive import MOTOR_SIGN, LgpioDrive
+from tests.test_drive import FakeLg, pwm_state
+from tests.test_imu_stage1 import CAL, FakeImu
+
+
+class ProbeLg(FakeLg):
+    """FakeLg plus input pins: probe pin -> the motor pin it is wired to."""
+
+    def __init__(self, wired):
+        super().__init__()
+        self.wired = wired
+        self.all_low_reads = 0  # probe reads taken while every motor pin was written LOW
+
+    def gpio_claim_input(self, h, pin):
+        self._rec("claim_in", pin)
+
+    def gpio_read(self, h, pin):
+        state = pwm_state(self.calls)
+        self.all_low_reads += int(all(state.get(p) == ("low",) for p in (12, 13, 18, 19)))
+        st = state.get(self.wired[pin], ("off",))
+        return int(st[0] == "pwm" and st[1] > 0 or st[0] == "high")
+
+
+class ScriptedImu(FakeImu):
+    """Tilt follows a list of (from_read_count, theta_deg)."""
+
+    def __init__(self, script):
+        super().__init__(script[0][1])
+        self.script = script
+
+    def read_raw(self):
+        for n, th in self.script:
+            if self.n >= n:
+                self.theta_deg = th
+        return super().read_raw()
+
+
+class ScriptedLines:
+    """Typed lines that appear once the IMU has been read n times."""
+
+    def __init__(self, imu, script):
+        self.imu = imu
+        self.script = list(script)
+
+    def get_nowait(self):
+        if self.script and self.imu.n >= self.script[0][0]:
+            return self.script.pop(0)[1]
+        raise queue.Empty
+
+
+class MotorSignTest(unittest.TestCase):
+    def test_forward_command_drives_the_b_pins(self):
+        self.assertEqual(MOTOR_SIGN, (-1, -1))
+        lg = FakeLg()
+        d = LgpioDrive(lg=lg)
+        self.assertEqual(d.write(0.3, 0.2), (0.3, 0.2))  # logged in the u convention
+        st = pwm_state(lg.calls)
+        self.assertEqual((st[12], st[13], st[18]), (("pwm", 0.0), ("pwm", 30.0), ("pwm", 0.0)))
+        self.assertAlmostEqual(st[19][1], 20.0)
+
+    def test_positive_control_pin_sign_drives_the_a_pins(self):
+        lg = FakeLg()
+        LgpioDrive(lg=lg, sign=(1, 1)).write(0.3, 0.2)
+        st = pwm_state(lg.calls)
+        self.assertEqual((st[12], st[13]), (("pwm", 30.0), ("pwm", 0.0)))
+
+    def test_bad_sign_refused(self):
+        for bad in ((1,), (0, 1), (2, -1)):
+            with self.assertRaises(ValueError):
+                LgpioDrive(lg=FakeLg(), sign=bad)
+
+
+class PDTest(unittest.TestCase):
+    def test_signs_and_limit(self):
+        pd = PDController(0.02, 0.001, 0.3)
+        self.assertEqual(pd(10.0, 0.0), (0.2, 0.2))       # forward lean -> forward
+        self.assertLess(pd(-5.0, 0.0)[0], 0)              # backward lean -> backward
+        self.assertAlmostEqual(pd(0.0, 50.0)[0], 0.05)    # falling forward -> forward
+        self.assertEqual(pd(40.0, 0.0), (0.3, 0.3))
+        self.assertEqual(pd(-40.0, 0.0), (-0.3, -0.3))
+        self.assertEqual(pd.clipped, 2)
+
+    def test_bad_settings_refused(self):
+        for kp, kd, m in ((-0.1, 0, 0.3), (0.1, -1, 0.3), (float("nan"), 0, 0.3),
+                          (0.1, 0, 0.0), (0.1, 0, MOTOR_MAX_DUTY + 0.01)):
+            with self.assertRaises(ValueError):
+                PDController(kp, kd, m)
+
+
+class PiLoopLgpioTest(unittest.TestCase):
+    """Settles in about 120 reads; Enter at read 200 (theta 3 deg -> u 0.06,
+    pin 13), fall to 40 deg at read 400."""
+
+    def run_real(self, imu_script, lines_script, *extra, lg=None, duration="5"):
+        imu = ScriptedImu(imu_script)
+        lg = lg or ProbeLg({5: 13})
+        with tempfile.TemporaryDirectory() as d:
+            cpath = os.path.join(d, "calib.json")
+            with open(cpath, "w") as f:
+                json.dump(CAL, f)
+            out = os.path.join(d, "run")
+            a = pi_loop.build_parser().parse_args(
+                ["--out", out, "--duration", duration, "--calib", cpath, "--drive", "lgpio",
+                 "--switch", "on", "--setup", "test", "--kp", "0.02", "--probe-pin", "5", *extra])
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = pi_loop.run(a, imu, lg=lg, lines=ScriptedLines(imu, lines_script),
+                                   start_info={"vbat_before": 12.0})
+            meta = {}
+            if os.path.exists(out + "-meta.json"):
+                with open(out + "-meta.json") as f:
+                    meta = json.load(f)
+            return code, meta, buf.getvalue(), lg
+
+    def test_fall_cuts_off_and_the_probe_goes_low(self):
+        code, meta, text, lg = self.run_real([(0, 3.0), (400, 40.0)], [(200, "")])
+        s = meta["summary"]
+        self.assertEqual(code, 0, text)
+        self.assertEqual((s["final_fault"], s["aborted"]), ("fall", None))
+        self.assertIsNotNone(s["armed_tick"])
+        self.assertGreater(s["stop_tick"], s["armed_tick"])
+        self.assertGreater(s["probe"]["high_ticks_while_armed"], 0)
+        self.assertEqual(s["probe"]["ticks_after_stop"], 200)  # 1 s at 200 Hz
+        self.assertEqual(s["probe"]["high_ticks_after_stop"], 0)
+        self.assertLess(s["ticks"], 1000)  # the run ended after the stop
+        # the stop tick itself (estop runs before its probe read) + 200 ticks after it
+        self.assertEqual(lg.all_low_reads, 201)  # estop wrote LOW, not 0 % duty only
+        st = pwm_state(lg.calls)
+        self.assertTrue(all(st[p] == ("low",) for p in (12, 13, 18, 19)), st)
+        self.assertEqual(meta["applied"]["motor_sign"], [-1, -1])
+        self.assertEqual(meta["applied"]["controller"]["kp"], 0.02)
+
+    def test_backward_lean_drives_the_other_pin(self):
+        lg = ProbeLg({5: 12})
+        code, meta, text, _ = self.run_real([(0, -3.0), (400, -40.0)], [(200, "")], lg=lg)
+        self.assertEqual(code, 0, text)
+        self.assertGreater(meta["summary"]["probe"]["high_ticks_while_armed"], 0)
+
+    def test_q_stops_and_exits_1(self):
+        code, meta, text, _ = self.run_real([(0, 3.0)], [(200, ""), (300, "q")])
+        s = meta["summary"]
+        self.assertEqual(code, 1, text)
+        self.assertEqual((s["aborted"], s["final_fault"]), ("q typed", "abort"))
+        self.assertEqual(s["probe"]["high_ticks_after_stop"], 0)
+
+    def test_arm_refused_when_tilted(self):
+        code, meta, text, _ = self.run_real([(0, 8.0)], [(200, "")], duration="2")
+        self.assertEqual(code, 1)
+        self.assertIn("arm_refused", [e["event"] for e in meta["summary"]["events"]])
+        self.assertIn("never armed", text)
+
+    def test_positive_control_dead_stop_path_is_caught(self):
+        def no_estop(self):
+            self.estopped = True
+        with mock.patch.object(LgpioDrive, "stop", lambda self: None), \
+                mock.patch.object(LgpioDrive, "estop", no_estop):
+            code, meta, text, _ = self.run_real([(0, 3.0), (400, 40.0)], [(200, "")])
+        self.assertEqual(code, 1)
+        self.assertIn("HIGH in", text)
+
+    def test_positive_control_no_fall_limit_is_caught(self):
+        with mock.patch.object(balance_core, "FALL_ANGLE_DEG", 90.0):
+            code, meta, text, _ = self.run_real([(0, 3.0), (400, 40.0)], [(200, "")])
+        self.assertNotEqual(meta["summary"]["final_fault"], "fall")
+
+    def test_bad_arguments_refused(self):
+        a = pi_loop.build_parser().parse_args(["--out", "x", "--drive", "lgpio", "--switch", "on",
+                                               "--setup", "t"])
+        self.assertIn("--drive lgpio needs --kp", pi_loop.check_args(a))
+        a = pi_loop.build_parser().parse_args(["--out", "x", "--probe-pin", "5"])
+        self.assertTrue(pi_loop.check_args(a))
+
+
+if __name__ == "__main__":
+    unittest.main()
