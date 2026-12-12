@@ -153,7 +153,10 @@ class LgpioDrive:
         no active PWM (lgTxPwm -> xSetAsPwm, lg master source; seen on 0.2.0.0
         at the second estop on 2026-12-12). That pin is already off."""
         code = getattr(self.lg, "BAD_PWM_MICROS", None)
-        return code is not None and str(e) == self.lg.error_text(code)
+        if code is None:
+            return False
+        # lgpio.error keeps the text in .value; its str() is repr(value), quoted
+        return getattr(e, "value", None) == self.lg.error_text(code)
 
     def close(self) -> None:
         if self._closed:

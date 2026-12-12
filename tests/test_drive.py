@@ -15,7 +15,13 @@ from src.control.drive import ALL_PINS, PWM_FREQ_HZ, EstopLatched, LgpioDrive
 
 
 class FakeError(Exception):
-    pass
+    """Shaped like lgpio.error: text in .value, str() is repr(value)."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def __str__(self):
+        return repr(self.value)
 
 
 class FakeLg:
@@ -168,6 +174,17 @@ class LgpioDriveTest(unittest.TestCase):
                          set(ALL_PINS))  # LOW still written
         self.d.close()
         self.assertEqual(self.lg.calls[-1][0], "close")
+
+    def test_matches_the_real_lgpio_error_object(self):
+        try:
+            import lgpio
+        except ImportError:
+            self.skipTest("lgpio not installed")
+        d = LgpioDrive.__new__(LgpioDrive)
+        d.lg = lgpio
+        self.assertTrue(d._pwm_already_off(lgpio.error(lgpio.error_text(lgpio.BAD_PWM_MICROS))))
+        self.assertFalse(d._pwm_already_off(lgpio.error(lgpio.error_text(lgpio.BAD_PWM_FREQ))))
+        self.assertFalse(d._pwm_already_off(OSError("bad PWM micros")))
 
     def test_other_pwm_off_error_still_raises(self):
         self.d.write(0.5, 0.5)
