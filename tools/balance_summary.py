@@ -10,8 +10,8 @@ of the log if there was no estop.  Prints:
   sign_flips    times theta went from >= +1 deg to <= -1 deg or back
                 (1 deg hysteresis so sensor noise near 0 is not counted)
   fall          final fault, theta at the estop tick, and whether u had the
-                same sign as theta in the last 0.2 s before the estop
-                (u pushing the wheels toward the lean = correct direction)
+                same sign as theta - theta_ref in the last 0.2 s before the
+                estop (u pushing the wheels toward the lean = correct direction)
   vbat          applied.vbat from the meta file
 
 Usage: python3 tools/balance_summary.py logs/runs/<exp>/<run>.csv
@@ -26,6 +26,7 @@ def summarise(csv_path: str) -> dict:
     meta = json.load(open(csv_path[:-4] + "-meta.json"))
     s = meta["summary"]
     max_duty = meta["applied"]["controller"]["max_duty"]
+    ref = meta["applied"]["controller"].get("theta_ref", 0.0)  # absent before 2026-12-13 10:45
     armed, stop = s.get("armed_tick"), None
     for e in s.get("events", []):
         if e["event"].startswith("estop"):
@@ -48,6 +49,7 @@ def summarise(csv_path: str) -> dict:
         "run": csv_path,
         "kp": meta["applied"]["controller"]["kp"],
         "kd": meta["applied"]["controller"]["kd"],
+        "theta_ref": ref,
         "max_duty": max_duty,
         "setup": meta.get("args", {}).get("setup"),
         "vbat": meta["applied"].get("vbat"),
@@ -68,7 +70,7 @@ def summarise(csv_path: str) -> dict:
         out["theta_last_valid"] = round(th[-1], 2)
         out["stop_fault"] = stop_row["fault"]
         last = [(t, x) for t, x in zip(th[-40:], u[-40:])]
-        out["u_with_lean_last_0.2s"] = f"{sum(1 for t, x in last if t * x > 0)}/{len(last)}"
+        out["u_with_lean_last_0.2s"] = f"{sum(1 for t, x in last if (t - ref) * x > 0)}/{len(last)}"
     return out
 
 
