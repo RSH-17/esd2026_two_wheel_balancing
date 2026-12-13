@@ -24,7 +24,7 @@
 |---|---|---|---|---|
 | `b3a-1` | (무효) | `.../b3a-1*` (`c83b894`) | — | 무효 (류시현 10:27) |
 | `b3a-2` | 10:26:18– | `.../b3a-2*` (`c83b894`) | `PASS  logs/runs/2026-12-13-balance-point-b3a/b3a-2.csv: n=8000 duration=39.995s expected=8000 mean_rate=200.00Hz max_gap=5.1ms tick=yes` | 무효 — 받침대 위에서 「IMU settled」 를 기다림 (구동 없는 모드에서 출력되지 않던 도구 문제, `f2de875` 에서 고침). 40 s 내내 θ 0.22 – 0.27° (류시현 10:34 무효 확인) |
-| `b3a-3` | (meta 참조) | `.../b3a-3*` (`9b8176b`) | `PASS  logs/runs/2026-12-13-balance-point-b3a/b3a-3.csv: n=8000 duration=39.995s expected=8000 mean_rate=200.00Hz max_gap=5.1ms tick=yes` | 계속 받침, 균형을 맞추느라 조금씩 움직여 앞뒤 양쪽으로 미는 힘이 생김 (류시현 10:36) |
+| `b3a-3` | 10:32:12– | `.../b3a-3*` (`9b8176b`) | `PASS  logs/runs/2026-12-13-balance-point-b3a/b3a-3.csv: n=8000 duration=39.995s expected=8000 mean_rate=200.00Hz max_gap=5.1ms tick=yes` | 계속 받침, 균형을 맞추느라 조금씩 움직여 앞뒤 양쪽으로 미는 힘이 생김 (류시현 10:36) |
 | `b3a-4` | 10:33:03– | `.../b3a-4*` (`e124199`) | `PASS  logs/runs/2026-12-13-balance-point-b3a/b3a-4.csv: n=8000 duration=39.995s expected=8000 mean_rate=200.00Hz max_gap=6.1ms tick=yes` | (같은 진술이 세 런에 적용된다고 봄 — 가정) |
 | `b3a-5` | 10:33:52– | `.../b3a-5*` (`e124199`) | `PASS  logs/runs/2026-12-13-balance-point-b3a/b3a-5.csv: n=8000 duration=39.995s expected=8000 mean_rate=200.00Hz max_gap=5.2ms tick=yes` | (같음) |
 
@@ -32,7 +32,7 @@
 
 > 판정 승인: 류시현 (10:38 「승인」 — B3a 결과와 B3b 계획 보고에 대한 답)
 
-| 런 | θ 평균 (20 – 40 s) | θ sd | θ 범위 | |gyro| 최대 | IMU 이상 | 유효 |
+| 런 | θ 평균 (20 – 40 s) | θ sd | θ 범위 | 최대 자이로 | IMU 이상 | 유효 |
 |---|---|---|---|---|---|---|
 | `b3a-3` | −1.837° | 0.887° | −4.11 ~ +0.35° | 11.2 dps | 0 | ✅ |
 | `b3a-4` | −1.923° | 0.435° | −3.17 ~ −0.80° | 6.8 dps | 0 | ✅ |
