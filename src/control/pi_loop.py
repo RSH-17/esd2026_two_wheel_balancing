@@ -42,6 +42,7 @@ Example:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import operator
@@ -67,6 +68,7 @@ from src.control.drive import (HEARTBEAT_ENV, MOTOR_SIGN, PWM_FREQ_HZ, LgpioDriv
 from src.control.tilt_guide import DEFAULT_PLAN, DEFAULT_TOL_DEG, TiltGuide, parse_plan
 from src.sensing import imu_monitor as im
 from src.sensing.imu_calib import DEFAULT_PATH, CalibError, load_calib
+from src.sensing.imu_device import DEFAULT_IMU, IMU_KINDS, open_imu
 
 ROW_HEAD = [
     "t", "tick", "dt_ms", "work_us",
@@ -131,6 +133,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--duration", type=float, default=60.0, help="seconds")
     p.add_argument("--rate", type=float, default=200.0, help="Hz")
     p.add_argument("--calib", default=DEFAULT_PATH)
+    p.add_argument("--imu", choices=IMU_KINDS, default=DEFAULT_IMU, help="IMU model (src/sensing/imu_device.py)")
     p.add_argument("--arm", action="store_true", help="null drive: arm once the IMU has settled")
     p.add_argument("--drive", choices=("null", "lgpio"), default="null")
     p.add_argument("--switch", choices=("on", "off"), help="lgpio: motor switch state (required)")
@@ -560,6 +563,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                         "gyro_max_dps": RELEASE_GYRO_MAX_DPS,
                         "arm_max_deg": RELEASE_ARM_MAX_DEG} if release else None, "post_stop_s": POST_STOP_S if real else None,
             "motor_max_duty": MOTOR_MAX_DUTY, "fall_angle_deg": FALL_ANGLE_DEG,
+            "imu_spec": dataclasses.asdict(monitor.spec),
             "imu_registers_readback": monitor.applied, "i2c_clock_hz": i2c_clock_hz(1),
             "calib": vars(calib) if calib else None, "calib_note": calib_note,
             "settle": {"min_s": im.SETTLE_MIN_S, "window": im.SETTLE_WINDOW,
@@ -707,11 +711,9 @@ class LineReader(threading.Thread):
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     a = build_parser().parse_args(argv)
-    from smbus2 import SMBus
-    from src.sensing.mpu6050_raw import I2C_BUS, Mpu6050Device
     if a.drive == "null":
-        with SMBus(I2C_BUS) as bus:
-            return run(a, Mpu6050Device(bus), {"i2c_bus": I2C_BUS})
+        with open_imu(a.imu) as (dev, info):
+            return run(a, dev, info)
     bad = check_args(a)
     if bad or os.path.exists(a.out + ".csv") or os.path.exists(a.out + "-sup.json"):
         for m in bad or [f"{a.out} already exists; runs are never overwritten"]:
@@ -725,8 +727,8 @@ def main(argv=None) -> int:
     import lgpio
     lines = queue.Queue()
     LineReader(lines).start()
-    with SMBus(I2C_BUS) as bus:
-        return run(a, Mpu6050Device(bus), {"i2c_bus": I2C_BUS}, lg=lgpio, lines=lines,
+    with open_imu(a.imu) as (dev, info):
+        return run(a, dev, info, lg=lgpio, lines=lines,
                    start_info=info)
 
 

@@ -29,6 +29,7 @@ Exit 1 if the run did not do what it claims (AGENTS.md 5-4).
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
 import platform
@@ -44,6 +45,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from hw.limits import MOTOR_MAX_DUTY, RAMP_MAX, TEST_MAX_DUTY, VBAT_MIN  # noqa: E402
+from src.sensing.imu_device import DEFAULT_IMU, IMU_KINDS, open_imu  # noqa: E402
 from src.control.drive import (HEARTBEAT_ENV, PWM_FREQ_HZ, LgpioDrive,  # noqa: E402
                                exit_on_sigterm, heartbeat_fd_from_env)
 
@@ -413,6 +415,7 @@ def main(argv=None):
     ap.add_argument("mode", choices=("ramp", "speed"))
     ap.add_argument("name")
     ap.add_argument("--switch", choices=("on", "off"), required=True)
+    ap.add_argument("--imu", choices=IMU_KINDS, default=DEFAULT_IMU, help="IMU model (log only)")
     a = ap.parse_args(argv)
 
     paths = out_paths(a.name)
@@ -428,12 +431,10 @@ def main(argv=None):
     if answers is None:
         return 1
 
-    from smbus2 import SMBus
     import lgpio
     from src.common.runtime import LogThread
     from src.sensing import imu_monitor as im
     from src.sensing.imu_calib import load_calib
-    from src.sensing.mpu6050_raw import I2C_BUS, Mpu6050Device
 
     schedule = build_schedule(a.mode)
     meta = {"name": a.name, "mode": a.mode, "switch": a.switch, "start": now_str(),
@@ -453,9 +454,10 @@ def main(argv=None):
     log = LogThread(str(paths["csv"]), ROW_FIELDS)
     aborted = None
     runner = None
-    with SMBus(I2C_BUS) as bus:
+    with open_imu(a.imu) as (dev, imu_info):
+        meta["applied"].update(imu_info, imu_spec=dataclasses.asdict(dev.spec))
         calib = load_calib()
-        monitor = im.ImuMonitor(Mpu6050Device(bus))
+        monitor = im.ImuMonitor(dev)
         monitor.start(time.monotonic())
         imu = ImuStep(monitor, calib)
         log.start()
