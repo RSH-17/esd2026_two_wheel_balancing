@@ -63,7 +63,10 @@ def summarise(csv_path: str) -> dict:
     }
     if stop is not None:
         stop_row = next(r for r in rows if int(r["tick"]) == stop)
-        out["theta_at_stop"] = round(float(stop_row["theta_deg"]), 2)
+        # empty when the stop came from an invalid IMU reading (e.g. gyro_sat)
+        out["theta_at_stop"] = round(float(stop_row["theta_deg"]), 2) if stop_row["theta_deg"] else None
+        out["theta_last_valid"] = round(th[-1], 2)
+        out["stop_fault"] = stop_row["fault"]
         last = [(t, x) for t, x in zip(th[-40:], u[-40:])]
         out["u_with_lean_last_0.2s"] = f"{sum(1 for t, x in last if t * x > 0)}/{len(last)}"
     return out
