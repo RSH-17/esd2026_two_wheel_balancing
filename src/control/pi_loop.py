@@ -44,6 +44,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import operator
 import os
 import platform
 import queue
@@ -67,14 +68,22 @@ from src.control.tilt_guide import DEFAULT_PLAN, DEFAULT_TOL_DEG, TiltGuide, par
 from src.sensing import imu_monitor as im
 from src.sensing.imu_calib import DEFAULT_PATH, CalibError, load_calib
 
-ROW_FIELDS = [
+ROW_HEAD = [
     "t", "tick", "dt_ms", "work_us",
     # AGENTS.md 8-B minimum fields; wheel_* and vbat have no sensor yet
     "theta_deg", "gyro_dps", "wheel_l", "wheel_r", "u_l", "u_r", "vbat", "i2c_err",
-    "theta_acc_deg", "ax", "ay", "az", "temp", "gx", "gy", "gz",
+    "theta_acc_deg",
+]
+ROW_TAIL = [
     "imu_valid", "imu_fault", "state", "fault", "step_us", "paused", "q_depth",
     "event", "probe", "seg", "u_i", "v_hat", "theta_ref_eff",
 ]
+
+
+def row_fields(raw_fields) -> list[str]:
+    """CSV header: the sensor's raw fields (device spec) sit between head and tail."""
+    return ROW_HEAD + list(raw_fields) + ROW_TAIL
+
 
 POST_STOP_S = 1.0      # lgpio: keep logging (and probing) this long after a stop
 
@@ -94,11 +103,15 @@ class InjectI2cError:
         self.fail_next = False
         self.injected = 0
 
+    @property
+    def spec(self):
+        return self.dev.spec
+
     def configure(self):
         return self.dev.configure()
 
-    def read_power(self):
-        return self.dev.read_power()
+    def health_check(self):
+        return self.dev.health_check()
 
     def read_raw(self):
         if self.fail_next:
@@ -325,7 +338,9 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         events.append({"tick": tick, "event": f"estop ({why})"})
         print(f"STOPPED  {why} at tick {tick}: estop done, logging {POST_STOP_S:g} s more")
 
-    log = LogThread(a.out + ".csv", ROW_FIELDS)
+    raw_fields = monitor.spec.raw_fields
+    raw_get = operator.attrgetter(*raw_fields)
+    log = LogThread(a.out + ".csv", row_fields(raw_fields))
     log.start()
     try:
         t0 = t_next = time.monotonic_ns()
@@ -460,7 +475,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
             raw = s.reading.raw
             valid += int(s.reading.valid)
             thetas += int(s.theta_deg is not None)
-            raw_cells = [""] * 7 if raw is None else [raw.ax, raw.ay, raw.az, raw.temp, raw.gx, raw.gy, raw.gz]
+            raw_cells = [""] * len(raw_fields) if raw is None else raw_get(raw)
             work_us = (time.monotonic_ns() - t_start) / 1e3
             log.q.put([
                 f"{(t_start - t0) / 1e9:.6f}", tick, cell(dt_ms), f"{work_us:.1f}",
@@ -548,7 +563,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
             "imu_registers_readback": monitor.applied, "i2c_clock_hz": i2c_clock_hz(1),
             "calib": vars(calib) if calib else None, "calib_note": calib_note,
             "settle": {"min_s": im.SETTLE_MIN_S, "window": im.SETTLE_WINDOW,
-                       "gyro_pp_lsb": im.SETTLE_GYRO_PP},
+                       "gyro_pp_lsb": monitor.spec.settle_gyro_pp},
             "frozen_run": im.FROZEN_RUN, "reg_check_every": im.REG_CHECK_EVERY,
             "python": platform.python_version(), "kernel": platform.release(),
             "cpu_governor": read_text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),
@@ -693,10 +708,10 @@ def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     a = build_parser().parse_args(argv)
     from smbus2 import SMBus
-    from src.sensing.mpu6050_raw import I2C_BUS
+    from src.sensing.mpu6050_raw import I2C_BUS, Mpu6050Device
     if a.drive == "null":
         with SMBus(I2C_BUS) as bus:
-            return run(a, im.Mpu6050Device(bus), {"i2c_bus": I2C_BUS})
+            return run(a, Mpu6050Device(bus), {"i2c_bus": I2C_BUS})
     bad = check_args(a)
     if bad or os.path.exists(a.out + ".csv") or os.path.exists(a.out + "-sup.json"):
         for m in bad or [f"{a.out} already exists; runs are never overwritten"]:
@@ -711,7 +726,7 @@ def main(argv=None) -> int:
     lines = queue.Queue()
     LineReader(lines).start()
     with SMBus(I2C_BUS) as bus:
-        return run(a, im.Mpu6050Device(bus), {"i2c_bus": I2C_BUS}, lg=lgpio, lines=lines,
+        return run(a, Mpu6050Device(bus), {"i2c_bus": I2C_BUS}, lg=lgpio, lines=lines,
                    start_info=info)
 
 

@@ -21,6 +21,8 @@ from src.control.drive import NullDrive
 from src.sensing import imu_monitor as im
 from src.sensing.imu_calib import (CalibError, ImuCalib, accel_theta_deg, gyro_theta_rate_dps,
                                    load_calib)
+from src.sensing import mpu6050_raw as mpu
+from src.sensing.imu_device import ImuConfigError, ImuSpec
 from src.sensing.mpu6050_raw import RawSample
 
 # Test values only, NOT measured calibration
@@ -37,6 +39,8 @@ def calib(**kw):
 class FakeImu:
     """Upright and still with a little noise; set `mode` to misbehave."""
 
+    spec = mpu.SPEC  # the fake stands in for the MPU-6050 adapter
+
     def __init__(self, theta_deg=0.0):
         self.theta_deg = theta_deg
         self.mode = "ok"
@@ -48,13 +52,13 @@ class FakeImu:
 
     def configure(self):
         if self.config_error:
-            raise im.ImuConfigError("fake mismatch")
+            raise ImuConfigError("fake mismatch")
         self.configured += 1
         self.power = 0x00
         return {"0x6B": "0x00"}
 
-    def read_power(self):
-        return self.power
+    def health_check(self):
+        return self.power == 0x00
 
     def read_raw(self):
         self.n += 1
@@ -97,6 +101,55 @@ class Rig:
         s = self.step()
         assert s.state == ARMED and s.u == (0.1, 0.2), s
         return self
+
+
+class OtherImu:
+    """A sensor that is not an MPU-6050: other field names, 12-bit range, no temperature."""
+
+    spec = ImuSpec(name="other", raw_fields=("x_acc", "z_acc", "pitch_rate", "roll_rate"),
+                   gyro_fields=("pitch_rate", "roll_rate"), sat_fields=("pitch_rate",),
+                   raw_min=-2048, raw_max=2047, settle_gyro_pp=10)
+
+    def __init__(self):
+        self.n = 0
+        self.rate = 0
+
+    def configure(self):
+        return {"mode": "fake"}
+
+    def health_check(self):
+        return True
+
+    def read_raw(self):
+        from types import SimpleNamespace
+        self.n += 1
+        k = self.n % 3
+        return SimpleNamespace(x_acc=k, z_acc=-1000 + k, pitch_rate=self.rate + k, roll_rate=k)
+
+
+class TestImuSpec(unittest.TestCase):
+    def test_bad_specs_refused(self):
+        good = dict(name="x", raw_fields=("a", "b", "g"), gyro_fields=("g",), sat_fields=("g",),
+                    raw_min=-10, raw_max=10, settle_gyro_pp=1)
+        ImuSpec(**good)
+        for bad in ({"raw_fields": ("a", "g")}, {"raw_fields": ("a", "a", "g")},
+                    {"gyro_fields": ("gz",)}, {"sat_fields": ("gz",)}, {"raw_min": 0}):
+            with self.assertRaises(ValueError, msg=bad):
+                ImuSpec(**{**good, **bad})
+
+    def test_monitor_follows_another_sensors_spec(self):
+        dev = OtherImu()
+        mon = im.ImuMonitor(dev)
+        mon.start(0.0)
+        now = 0.0
+        while not mon.ready and now < 5.0:
+            now += DT
+            r = mon.update(now)
+        self.assertTrue(mon.ready and r.valid, mon.counts)
+        dev.rate = 2047  # full scale on its own sat field, a value an int16 check would pass
+        now += DT
+        r = mon.update(now)
+        self.assertEqual((r.valid, r.fault), (False, "gyro_sat"))
 
 
 class TestCalib(unittest.TestCase):
@@ -211,7 +264,7 @@ class TestSettling(unittest.TestCase):
     def test_moving_gyro_never_becomes_ready(self):
         r = Rig()
         for i in range(600):
-            r.fake.gy_extra = 2 * im.SETTLE_GYRO_PP * (i % 2)
+            r.fake.gy_extra = 2 * mpu.SPEC.settle_gyro_pp * (i % 2)
             r.step()
             self.assertFalse(r.mon.ready)
         self.assertIn("IMU not settled", r.core.arm())
@@ -220,7 +273,7 @@ class TestSettling(unittest.TestCase):
         fake = FakeImu()
         fake.config_error = True
         mon = im.ImuMonitor(fake)
-        with self.assertRaises(im.ImuConfigError):
+        with self.assertRaises(ImuConfigError):
             mon.start(0.0)
         self.assertTrue(mon.faulted)
 
@@ -235,9 +288,9 @@ class TestSettling(unittest.TestCase):
             def read_byte_data(self, addr, reg):
                 return 0x18 if reg == self.bad else self.regs[reg]
 
-        self.assertEqual(len(im.Mpu6050Device(Bus()).configure()), len(im.CONFIG))
-        with self.assertRaises(im.ImuConfigError):
-            im.Mpu6050Device(Bus(bad=0x1B)).configure()
+        self.assertEqual(len(mpu.Mpu6050Device(Bus()).configure()), len(mpu.CONFIG))
+        with self.assertRaises(ImuConfigError):
+            mpu.Mpu6050Device(Bus(bad=0x1B)).configure()
 
 
 class TestArmAndFaults(unittest.TestCase):
