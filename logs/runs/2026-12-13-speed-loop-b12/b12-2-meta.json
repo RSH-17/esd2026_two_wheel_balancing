@@ -1,0 +1,213 @@
+{
+  "started": "2026-12-13 14:12:16 KST",
+  "args": {
+    "out": "logs/runs/2026-12-13-speed-loop-b12/b12-2",
+    "duration": 45.0,
+    "rate": 200.0,
+    "calib": "src/sensing/imu_calib.json",
+    "arm": false,
+    "drive": "lgpio",
+    "switch": "on",
+    "setup": "hand-catch",
+    "kp": 0.1,
+    "kd": 0.0,
+    "ki": 0.2,
+    "theta_ref": -0.9,
+    "kv": 4.0,
+    "tau_m": 0.15,
+    "max_duty": 0.3,
+    "probe_pin": null,
+    "hold_mark": 20.0,
+    "tilt_plan": "none",
+    "tilt_tol": 3.0,
+    "pause_at": null,
+    "pause_ms": 100.0,
+    "inject_i2c_at": null
+  },
+  "argv": [
+    "/home/ryu/esd2026_two_wheel_balancing/src/control/pi_loop.py",
+    "--drive",
+    "lgpio",
+    "--switch",
+    "on",
+    "--setup",
+    "hand-catch",
+    "--kp",
+    "0.1",
+    "--ki",
+    "0.2",
+    "--kv",
+    "4.0",
+    "--tau-m",
+    "0.15",
+    "--theta-ref",
+    "-0.9",
+    "--tilt-plan",
+    "none",
+    "--duration",
+    "45",
+    "--out",
+    "logs/runs/2026-12-13-speed-loop-b12/b12-2"
+  ],
+  "start": {
+    "confirm": [
+      {
+        "q": "the hand switch is within reach",
+        "a": "y",
+        "time": "2026-12-13 14:11:31 KST"
+      },
+      {
+        "q": "wire insulation and terminals were checked just now",
+        "a": "y",
+        "time": "2026-12-13 14:11:31 KST"
+      },
+      {
+        "q": "the floor is non-flammable and 2 m around the robot is clear",
+        "a": "y",
+        "time": "2026-12-13 14:11:32 KST"
+      },
+      {
+        "q": "someone will watch the robot for the whole run",
+        "a": "y",
+        "time": "2026-12-13 14:11:32 KST"
+      },
+      {
+        "q": "the robot is held as stated: hand-catch",
+        "a": "y",
+        "time": "2026-12-13 14:11:32 KST"
+      },
+      {
+        "q": "the motor switch is ON",
+        "a": "y",
+        "time": "2026-12-13 14:11:33 KST"
+      },
+      {
+        "q": "vbat_before",
+        "a": "11.49",
+        "time": "2026-12-13 14:12:16 KST"
+      }
+    ],
+    "vbat_before": 11.49,
+    "git": {
+      "sha": "a0b923e",
+      "dirty": false
+    }
+  },
+  "applied": {
+    "rate_hz": 200.0,
+    "drive": "LgpioDrive",
+    "controller": {
+      "law": "pid",
+      "kp": 0.1,
+      "ki": 0.2,
+      "kd": 0.0,
+      "max_duty": 0.3,
+      "theta_ref": -0.9,
+      "i_dt_s": 0.005,
+      "kv": 4.0,
+      "tau_m": 0.15,
+      "ref_shift_max_deg": 1.0
+    },
+    "motor_sign": [
+      -1,
+      -1
+    ],
+    "pwm_freq_hz": 1000,
+    "arm_max_deg": 5.0,
+    "post_stop_s": 1.0,
+    "motor_max_duty": 0.6,
+    "fall_angle_deg": 35.0,
+    "imu_registers_readback": {
+      "0x6B": "0x00",
+      "0x19": "0x00",
+      "0x1A": "0x00",
+      "0x1B": "0x00",
+      "0x1C": "0x00"
+    },
+    "i2c_clock_hz": 100000,
+    "calib": {
+      "theta0_deg": 0.803,
+      "gy_bias_lsb": -20.27,
+      "gyro_lsb_per_dps": 131.0,
+      "ax_offset_lsb": 405.2,
+      "az_offset_lsb": -1215.6,
+      "ax_lsb_per_g": 16561.5,
+      "az_lsb_per_g": 16559.8,
+      "tau_s": 1.0,
+      "source": "2026-11-30, logs/experiments/: gy bias, accel offset/scale = 2026-11-30-imu-calib-bias-accel.md; gyro scale = nominal 131 kept after 2026-11-30-imu-gyro-vs-accel.md; theta0 = 2026-11-30-imu-theta0.md (relative to the frame face, may differ from the balance angle); tau = 2026-11-30-imu-filter-tau.md (PROVISIONAL, chosen without motors, measure again with motors on)"
+    },
+    "calib_note": "",
+    "settle": {
+      "min_s": 0.2,
+      "window": 100,
+      "gyro_pp_lsb": 200
+    },
+    "frozen_run": 3,
+    "reg_check_every": 20,
+    "python": "3.12.3",
+    "kernel": "6.8.0-1068-raspi",
+    "cpu_governor": "ondemand",
+    "vbat": 11.49,
+    "i2c_bus": 1
+  },
+  "summary": {
+    "ticks": 5575,
+    "rows_written": 5575,
+    "overruns": 0,
+    "dt_ms": {
+      "mean": 5.000020434696807,
+      "sd": 0.015189391091793517,
+      "p99": 5.054679,
+      "max": 5.106366
+    },
+    "work_us": {
+      "mean": 1909.6498231390135,
+      "sd": 123.9183880082209,
+      "p99": 2425.848,
+      "max": 2727.21
+    },
+    "step_us": {
+      "mean": 1898.9372475336322,
+      "sd": 123.17600175715349,
+      "p99": 2415.607,
+      "max": 2708.303
+    },
+    "valid_ticks": 5236,
+    "theta_ticks": 5236,
+    "first_ready_tick": 138,
+    "imu_fault_counts": {
+      "i2c": 0,
+      "all_zero": 0,
+      "frozen": 0,
+      "gyro_sat": 1,
+      "register": 0
+    },
+    "injected_i2c": 0,
+    "pauses": 0,
+    "armed_tick": 1014,
+    "fault_tick": 5374,
+    "arm_problems": [],
+    "final_state": "FAULT",
+    "final_fault": "gyro_sat",
+    "stop_tick": 5374,
+    "aborted": null,
+    "events": [
+      {
+        "tick": 1014,
+        "event": "arm",
+        "theta": -4.430419240354568
+      },
+      {
+        "tick": 5374,
+        "event": "estop (fault gyro_sat)"
+      }
+    ],
+    "imu_fault_tick": 5374,
+    "imu_fault_after_stop": false,
+    "drive_writes": 4360,
+    "drive_clipped": 0,
+    "pd_clipped": 132,
+    "tilt_guide": null,
+    "probe": null
+  }
+}
