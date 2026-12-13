@@ -41,7 +41,8 @@ class PDController:
     I integrates e [deg s] with the nominal tick dt (1 / rate_hz; the loop
     measured 5.000 ms mean, 5.1 ms max). It only runs while the controller is
     called, i.e. while ARMED; reset() (called on arm) zeroes it. Anti-windup:
-    |ki * I| is held at or below max_duty.
+    |ki * I| is held at or below i_max (default max_duty; B14 sets it lower
+    so the integral alone cannot take the whole output, b13-a3 trial 2).
 
     theta_ref [deg] is the measured balance angle in the IMU frame (0 by
     default = the frame face, imu_calib theta0). Only the control law uses it:
@@ -64,7 +65,8 @@ class PDController:
     """
 
     def __init__(self, kp: float, kd: float, max_duty: float, theta_ref: float = 0.0,
-                 ki: float = 0.0, rate_hz: float = 200.0, kv: float = 0.0, tau_m: float = 0.15):
+                 ki: float = 0.0, rate_hz: float = 200.0, kv: float = 0.0, tau_m: float = 0.15,
+                 i_max: float | None = None):
         for name, v in (("kp", kp), ("kd", kd), ("ki", ki), ("kv", kv)):
             if not (math.isfinite(v) and v >= 0):
                 raise ValueError(f"{name} must be finite and >= 0: {v!r}")
@@ -74,10 +76,13 @@ class PDController:
             raise ValueError(f"max_duty must be in (0, {MOTOR_MAX_DUTY}]: {max_duty!r}")
         if not (math.isfinite(rate_hz) and rate_hz > 0):
             raise ValueError(f"rate_hz must be > 0: {rate_hz!r}")
+        i_max = max_duty if i_max is None else i_max
+        if not (math.isfinite(i_max) and 0 < i_max <= max_duty):
+            raise ValueError(f"i_max must be in (0, max_duty]: {i_max!r}")
         if not (math.isfinite(tau_m) and tau_m >= 1.0 / rate_hz):
             raise ValueError(f"tau_m must be finite and >= one tick: {tau_m!r}")
         self.kp, self.kd, self.max_duty, self.theta_ref = kp, kd, max_duty, theta_ref
-        self.ki, self.dt = ki, 1.0 / rate_hz
+        self.ki, self.dt, self.i_max = ki, 1.0 / rate_hz, i_max
         self.integral = 0.0  # deg s
         self.u_i = 0.0       # last ki * integral, for the log
         self.kv, self.tau_m = kv, tau_m
@@ -93,7 +98,7 @@ class PDController:
         e = theta_deg - self.theta_ref_eff
         if self.ki:
             self.integral += e * self.dt
-            limit = self.max_duty / self.ki
+            limit = self.i_max / self.ki
             self.integral = max(-limit, min(limit, self.integral))  # NaN e -> NaN u below
             if math.isnan(e):
                 self.integral = 0.0

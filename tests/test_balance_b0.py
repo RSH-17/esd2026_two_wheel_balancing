@@ -167,6 +167,31 @@ class PDTest(unittest.TestCase):
         self.assertEqual(new.v_hat, 0.0)
         self.assertEqual(new.theta_ref_eff, -0.9)
 
+    def test_i_max_caps_the_integral_only(self):
+        old = PDController(0.1, 0.0, 0.45, theta_ref=-0.9, ki=0.2, kv=4.0)
+        same = PDController(0.1, 0.0, 0.45, theta_ref=-0.9, ki=0.2, kv=4.0, i_max=0.45)
+        cap = PDController(0.1, 0.0, 0.45, theta_ref=-0.9, ki=0.2, kv=4.0, i_max=0.2)
+        n = 0
+        for k in range(2000):                      # default = max_duty: identical, field by field
+            th = -0.9 + (3.0 if k < 1000 else -3.0)
+            self.assertEqual(old(th, 0.0), same(th, 0.0))
+            for f in ("integral", "u_i", "v_hat", "theta_ref_eff", "clipped"):
+                self.assertEqual(getattr(old, f), getattr(same, f), f)
+            n += 7
+        self.assertEqual(n, 14000)
+        # b13-a3 trial 2: body at e = -0.5 deg with the reference moved +1.0 deg
+        for _ in range(2000):                      # 10 s: winds to the cap
+            u = cap(-1.4, 0.0)
+        self.assertAlmostEqual(cap.theta_ref_eff, 0.1, places=9)     # shift at its +1.0 limit
+        self.assertAlmostEqual(cap.u_i, -0.2, places=12)
+        self.assertAlmostEqual(u[0], 0.1 * (-1.4 - 0.1) - 0.2, places=9)   # -0.35: P keeps room
+        for _ in range(2000):
+            u_old = old(-1.4, 0.0)
+        self.assertEqual(u_old[0], -0.45)          # without the cap the output saturates
+        for bad in (0.0, -0.1, 0.46, float("nan")):
+            with self.assertRaises(ValueError):
+                PDController(0.1, 0.0, 0.45, ki=0.2, i_max=bad)
+
     def test_speed_estimate_follows_the_command_with_tau(self):
         # kd only: u = 0.001 * 100 = 0.1 every tick, whatever the reference does
         pd = PDController(0.0, 0.001, 0.3, kv=1.0, tau_m=0.15, rate_hz=200.0)
@@ -390,7 +415,10 @@ class PiLoopLgpioTest(unittest.TestCase):
         self.assertGreater(float(armed[-1]["v_hat"]), 0.015)
         self.assertLess(float(armed[-1]["theta_ref_eff"]), -2.0)
         self.assertGreater(float(armed[-1]["u_l"]), float(armed[0]["u_l"]))
-        _, meta0, _, _ = self.run_real(*script, "--tilt-plan", "none", "--theta-ref", "-2")
+        self.assertEqual(c["i_max"], 0.3)  # default = max_duty
+        _, meta0, _, _ = self.run_real(*script, "--tilt-plan", "none", "--theta-ref", "-2",
+                                       "--i-max", "0.2")
+        self.assertEqual(meta0["applied"]["controller"]["i_max"], 0.2)
         self.assertEqual(meta0["applied"]["controller"]["kv"], 0.0)
         self.assertTrue(all(float(r["v_hat"]) == 0.0 for r in meta0["_rows"]))
         self.assertTrue(all(float(r["theta_ref_eff"]) == -2.0 for r in meta0["_rows"]))

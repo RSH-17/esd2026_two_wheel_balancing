@@ -132,6 +132,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ki", type=float, default=0.0, help="duty per deg s (integral of theta - theta_ref)")
     p.add_argument("--theta-ref", type=float, default=0.0,
                    help="balance angle [deg] the PD law holds (arm and fall still use theta)")
+    p.add_argument("--i-max", type=float, default=None,
+                   help="anti-windup: |ki * I| <= this (default --max-duty)")
     p.add_argument("--kv", type=float, default=0.0,
                    help="speed loop: deg of theta_ref shift per duty of v_hat (0 = off)")
     p.add_argument("--tau-m", type=float, default=0.15,
@@ -215,7 +217,7 @@ def release_targets(a) -> list[float]:
 def make_controller(a):
     if a.kp is None:
         return zero_controller, None
-    pd = PDController(a.kp, a.kd, a.max_duty, a.theta_ref, a.ki, a.rate, a.kv, a.tau_m)
+    pd = PDController(a.kp, a.kd, a.max_duty, a.theta_ref, a.ki, a.rate, a.kv, a.tau_m, a.i_max)
     return pd, pd
 
 
@@ -539,7 +541,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
             "rate_hz": a.rate, "drive": "LgpioDrive" if real else "NullDrive",
             "controller": {"law": "pid" if pd.ki else "pd", "kp": pd.kp, "ki": pd.ki, "kd": pd.kd,
                            "max_duty": pd.max_duty, "theta_ref": pd.theta_ref, "i_dt_s": pd.dt,
-                           "kv": pd.kv, "tau_m": pd.tau_m, "ref_shift_max_deg": REF_SHIFT_MAX_DEG}
+                           "kv": pd.kv, "tau_m": pd.tau_m, "i_max": pd.i_max, "ref_shift_max_deg": REF_SHIFT_MAX_DEG}
             if pd else "zero",
             "motor_sign": MOTOR_SIGN if real else None, "pwm_freq_hz": PWM_FREQ_HZ if real else None,
             "arm_max_deg": ARM_MAX_DEG if real else None,
@@ -650,7 +652,7 @@ def start_conditions(a, read=input):
     print("Start conditions (AGENTS.md 4-8). Answer y only if you checked it now.")
     print(f"  setup: {a.setup}")
     print(f"  kp {a.kp}  ki {a.ki}  kd {a.kd}  theta_ref {a.theta_ref:+.2f} deg  max_duty {a.max_duty}")
-    print(f"  kv {a.kv}  tau_m {a.tau_m} s")
+    print(f"  kv {a.kv}  tau_m {a.tau_m} s  i_max {a.i_max if a.i_max is not None else a.max_duty}")
     if release_targets(a):
         print(f"  release start: hold theta - theta_ref at {release_targets(a)} +- {a.release_tol:g} deg, "
               f"still (|gyro| <= {RELEASE_GYRO_MAX_DPS:g} dps), Enter, then let go")
