@@ -7,7 +7,7 @@ of the log if there was no estop.  Prints:
                 still held by hand after arming)
   theta range, RMS and mean [deg] inside the window
   sat_frac      fraction of window ticks with |u| >= max_duty - 1e-6
-  sign_flips    times theta went from >= +1 deg to <= -1 deg or back
+  sign_flips    times theta - theta_ref went from >= +1 deg to <= -1 deg or back
                 (1 deg hysteresis so sensor noise near 0 is not counted)
   fall          final fault, theta at the estop tick, and whether u had the
                 same sign as theta - theta_ref in the last 0.2 s before the
@@ -41,6 +41,7 @@ def summarise(csv_path: str) -> dict:
     u = [float(r["u_l"]) for r in win]
     flips, side = 0, 0
     for x in th:
+        x -= ref  # crossings of the balance angle the law holds
         now = 1 if x >= 1.0 else -1 if x <= -1.0 else 0
         if now and side and now != side:
             flips += 1
