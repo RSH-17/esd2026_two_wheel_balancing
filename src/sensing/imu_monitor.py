@@ -38,9 +38,15 @@ class ImuReading:
 
 
 class ImuMonitor:
-    def __init__(self, device):
+    def __init__(self, device, sat_fields=None):
+        """sat_fields: axes checked for full scale once ready; pass (calib.rate_axis,)
+        so it follows the mounting. Default: the device spec's sat_fields."""
         self.dev = device
         self.spec = device.spec
+        self.sat_fields = tuple(sat_fields) if sat_fields is not None else self.spec.sat_fields
+        extra = set(self.sat_fields) - set(self.spec.raw_fields)
+        if extra:
+            raise ValueError(f"sat_fields {sorted(extra)} are not raw fields of {self.spec.name}")
         self.counts = {name: 0 for name in FAULTS}
         self.applied: dict[str, str] = {}
         self.faulted = True  # not usable until start() succeeds
@@ -84,7 +90,7 @@ class ImuMonitor:
                 elif self._run >= FROZEN_RUN:
                     fault = "frozen"
                 elif self.ready and any(getattr(raw, f) >= spec.raw_max or getattr(raw, f) <= spec.raw_min
-                                        for f in spec.sat_fields):
+                                        for f in self.sat_fields):
                     fault = "gyro_sat"
 
         # Zeros and swings are expected right after start(): they only delay

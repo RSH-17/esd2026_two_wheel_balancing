@@ -35,7 +35,8 @@ class ImuSpec:
     name: str
     raw_fields: tuple[str, ...]   # every raw value of a sample, in log order
     gyro_fields: tuple[str, ...]  # gyro axes that must be quiet before the sensor is ready
-    sat_fields: tuple[str, ...]   # axes whose full-scale value faults the sensor once ready
+    sat_fields: tuple[str, ...]   # default axes whose full-scale value faults the sensor once ready
+                                  # (the loops pass the calibration's rate_axis instead)
     raw_min: int                  # raw value at negative full scale
     raw_max: int                  # raw value at positive full scale
     settle_gyro_pp: int           # max peak-to-peak per gyro axis in the settle window [counts]

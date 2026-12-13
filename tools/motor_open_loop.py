@@ -388,20 +388,20 @@ class ImuStep:
 
     def __init__(self, monitor, calib):
         from src.control.complementary import ComplementaryFilter
-        from src.sensing.imu_calib import accel_theta_deg, gyro_theta_rate_dps
+        from src.sensing.imu_calib import tilt_inputs
         self.m = monitor
         self.c = calib
         self.f = ComplementaryFilter(calib.tau_s)
-        self.acc, self.gyr = accel_theta_deg, gyro_theta_rate_dps
+        self.tilt = tilt_inputs
         self.t_prev = None
 
     def step(self, now):
         r = self.m.update(now)
         theta = rate = None
         if r.valid:
-            rate = self.gyr(r.raw.gy, self.c)
+            theta_acc, rate = self.tilt(r.raw, self.c)
             dt = 0.0 if self.t_prev is None else now - self.t_prev
-            theta = self.f.update(self.acc(r.raw.ax, r.raw.az, self.c), rate, dt)
+            theta = self.f.update(theta_acc, rate, dt)
             self.t_prev = now
         else:
             self.f.reset()
@@ -434,7 +434,7 @@ def main(argv=None):
     import lgpio
     from src.common.runtime import LogThread
     from src.sensing import imu_monitor as im
-    from src.sensing.imu_calib import load_calib
+    from src.sensing.imu_calib import CalibError, check_axes, load_calib
 
     schedule = build_schedule(a.mode)
     meta = {"name": a.name, "mode": a.mode, "switch": a.switch, "start": now_str(),
@@ -457,7 +457,10 @@ def main(argv=None):
     with open_imu(a.imu) as (dev, imu_info):
         meta["applied"].update(imu_info, imu_spec=dataclasses.asdict(dev.spec))
         calib = load_calib()
-        monitor = im.ImuMonitor(dev)
+        bad_axes = check_axes(calib, dev.spec)
+        if bad_axes:
+            raise CalibError("; ".join(bad_axes))
+        monitor = im.ImuMonitor(dev, sat_fields=(calib.rate_axis,))
         monitor.start(time.monotonic())
         imu = ImuStep(monitor, calib)
         log.start()
