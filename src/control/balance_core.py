@@ -15,7 +15,7 @@ import math
 from dataclasses import dataclass
 from typing import Callable
 
-from hw.limits import FALL_ANGLE_DEG, MOTOR_MAX_DUTY
+from hw.limits import FALL_ANGLE_DEG, MOTOR_MAX_DUTY, REF_SHIFT_MAX_DEG, THETA_REF_MAX_DEG
 from src.control.complementary import ComplementaryFilter
 from src.sensing.imu_calib import ImuCalib, accel_theta_deg, gyro_theta_rate_dps
 from src.sensing.imu_monitor import ImuMonitor, ImuReading
@@ -28,10 +28,6 @@ Controller = Callable[[float, float], tuple[float, float]]  # (theta, rate) -> (
 def zero_controller(theta_deg: float, rate_dps: float) -> tuple[float, float]:
     """Stage 1 has no control law yet."""
     return 0.0, 0.0
-
-
-THETA_REF_MAX_DEG = 5.0  # assumption: the balance angle is near upright (B3a: -1.85 deg)
-REF_SHIFT_MAX_DEG = 1.0  # assumption (B12 plan, 2026-12-13 13:56): speed loop moves theta_ref at most this far
 
 
 class PDController:

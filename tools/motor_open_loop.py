@@ -43,23 +43,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from hw.limits import MOTOR_MAX_DUTY  # noqa: E402
+from hw.limits import MOTOR_MAX_DUTY, RAMP_MAX, TEST_MAX_DUTY, VBAT_MIN  # noqa: E402
 from src.control.drive import (HEARTBEAT_ENV, PWM_FREQ_HZ, LgpioDrive,  # noqa: E402
                                exit_on_sigterm, heartbeat_fd_from_env)
 
 OUT_DIR = ROOT / "logs/runs/2026-12-12-motor-open-loop"
 RATE_HZ = 200
-TEST_MAX_DUTY = 0.40
-RAMP_MAX = 0.06      # M1 scout (2026-12-12): wheels turned from the first 0.02 step
 RAMP_STEP = 0.005
 RAMP_HOLD_S = 2.0    # long enough to absorb the reaction delay seen in the scout
 RAMP_TAIL_S = 2.0
 SPEED_DUTIES = (0.1, 0.2, 0.3, 0.4)
 SPEED_HOLD_S = 5.0
 SPEED_TAIL_S = 3.0
-VBAT_MIN = 9.9  # pack low-voltage cut-off (assumption, 3.3 V per cell)
-
-assert RAMP_MAX <= TEST_MAX_DUTY <= MOTOR_MAX_DUTY
 
 ROW_FIELDS = ["t", "tick", "dt_ms", "theta_deg", "gyro_dps", "wheel_l", "wheel_r",
               "u_l", "u_r", "vbat", "i2c_err", "seg", "phase", "mark", "imu_valid", "imu_fault"]

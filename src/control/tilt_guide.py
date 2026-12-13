@@ -16,11 +16,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from hw.limits import FALL_ANGLE_DEG
+
 DEFAULT_PLAN = "+5:3,0:2,-5:3,0:2"
 DEFAULT_TOL_DEG = 3.0  # upright zone half-width (assumption, 2026-12-13 05:21 plan)
 FALL_SEG = "fall"
 WAIT_SEG = "wait"
-FALL_LIMIT_TEXT = "40"  # shown to the operator; the cut-off itself is hw/limits.FALL_ANGLE_DEG
+FALL_LIMIT_TEXT = f"{FALL_ANGLE_DEG:g}"  # shown to the operator; the cut-off itself is FALL_ANGLE_DEG
 
 
 def parse_plan(text: str) -> list[tuple[float, float]]:

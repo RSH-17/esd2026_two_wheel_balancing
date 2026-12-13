@@ -32,9 +32,9 @@ import subprocess
 import sys
 import time
 
+from hw.limits import HB_TIMEOUT_S
 from src.control.drive import ALL_PINS, HEARTBEAT_ENV
 
-HB_TIMEOUT_S = 0.05      # 11-30 criterion: command loss detected in 50 ms
 CLAIM_RETRY_S = 0.05     # lines may take a moment to be released
 STOP_EXIT_MAX_S = 5.0    # after a clean estop, time allowed for the child to exit
 
