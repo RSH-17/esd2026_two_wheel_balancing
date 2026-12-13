@@ -1,0 +1,123 @@
+{
+  "started": "2026-12-13 10:26:18 KST",
+  "args": {
+    "out": "logs/runs/2026-12-13-balance-point-b3a/b3a-2",
+    "duration": 40.0,
+    "rate": 200.0,
+    "calib": "src/sensing/imu_calib.json",
+    "arm": false,
+    "drive": "null",
+    "switch": null,
+    "setup": null,
+    "kp": null,
+    "kd": 0.0,
+    "max_duty": 0.3,
+    "probe_pin": null,
+    "tilt_plan": "+5:3,0:2,-5:3,0:2",
+    "tilt_tol": 3.0,
+    "pause_at": null,
+    "pause_ms": 100.0,
+    "inject_i2c_at": null
+  },
+  "argv": [
+    "/home/ryu/esd2026_two_wheel_balancing/src/control/pi_loop.py",
+    "--duration",
+    "40",
+    "--out",
+    "logs/runs/2026-12-13-balance-point-b3a/b3a-2"
+  ],
+  "start": null,
+  "applied": {
+    "rate_hz": 200.0,
+    "drive": "NullDrive",
+    "controller": "zero",
+    "motor_sign": null,
+    "pwm_freq_hz": null,
+    "arm_max_deg": null,
+    "post_stop_s": null,
+    "motor_max_duty": 0.6,
+    "fall_angle_deg": 35.0,
+    "imu_registers_readback": {
+      "0x6B": "0x00",
+      "0x19": "0x00",
+      "0x1A": "0x00",
+      "0x1B": "0x00",
+      "0x1C": "0x00"
+    },
+    "i2c_clock_hz": 100000,
+    "calib": {
+      "theta0_deg": 0.803,
+      "gy_bias_lsb": -20.27,
+      "gyro_lsb_per_dps": 131.0,
+      "ax_offset_lsb": 405.2,
+      "az_offset_lsb": -1215.6,
+      "ax_lsb_per_g": 16561.5,
+      "az_lsb_per_g": 16559.8,
+      "tau_s": 1.0,
+      "source": "2026-11-30, logs/experiments/: gy bias, accel offset/scale = 2026-11-30-imu-calib-bias-accel.md; gyro scale = nominal 131 kept after 2026-11-30-imu-gyro-vs-accel.md; theta0 = 2026-11-30-imu-theta0.md (relative to the frame face, may differ from the balance angle); tau = 2026-11-30-imu-filter-tau.md (PROVISIONAL, chosen without motors, measure again with motors on)"
+    },
+    "calib_note": "",
+    "settle": {
+      "min_s": 0.2,
+      "window": 100,
+      "gyro_pp_lsb": 200
+    },
+    "frozen_run": 3,
+    "reg_check_every": 20,
+    "python": "3.12.3",
+    "kernel": "6.8.0-1068-raspi",
+    "cpu_governor": "ondemand",
+    "vbat": null,
+    "i2c_bus": 1
+  },
+  "summary": {
+    "ticks": 8000,
+    "rows_written": 8000,
+    "overruns": 0,
+    "dt_ms": {
+      "mean": 5.000013796224528,
+      "sd": 0.01141788159937113,
+      "p99": 5.034528,
+      "max": 5.088826
+    },
+    "work_us": {
+      "mean": 1823.23011425,
+      "sd": 118.96808851184399,
+      "p99": 2346.916,
+      "max": 2857.007
+    },
+    "step_us": {
+      "mean": 1812.485871375,
+      "sd": 118.65532124311295,
+      "p99": 2335.396,
+      "max": 2841.803
+    },
+    "valid_ticks": 7862,
+    "theta_ticks": 7862,
+    "first_ready_tick": 138,
+    "imu_fault_counts": {
+      "i2c": 0,
+      "all_zero": 0,
+      "frozen": 0,
+      "gyro_sat": 0,
+      "register": 0
+    },
+    "injected_i2c": 0,
+    "pauses": 0,
+    "armed_tick": null,
+    "fault_tick": null,
+    "arm_problems": [],
+    "final_state": "DISARMED",
+    "final_fault": "",
+    "stop_tick": null,
+    "aborted": null,
+    "events": [],
+    "imu_fault_tick": null,
+    "imu_fault_after_stop": false,
+    "drive_writes": 0,
+    "drive_clipped": 0,
+    "pd_clipped": null,
+    "tilt_guide": null,
+    "probe": null
+  }
+}
