@@ -28,8 +28,15 @@ def zero_controller(theta_deg: float, rate_dps: float) -> tuple[float, float]:
     return 0.0, 0.0
 
 
+THETA_REF_MAX_DEG = 5.0  # assumption: the balance angle is near upright (B3a: -1.85 deg)
+
+
 class PDController:
-    """u = kp * theta + kd * rate, the same command to both wheels.
+    """u = kp * (theta - theta_ref) + kd * rate, the same command to both wheels.
+
+    theta_ref [deg] is the measured balance angle in the IMU frame (0 by
+    default = the frame face, imu_calib theta0). Only the control law uses it:
+    arming and the fall cut-off still look at theta itself.
 
     Signs (AGENTS.md 8-B): theta > 0 and rate > 0 = leaning / falling forward,
     u > 0 = wheels drive the robot forward (drive.MOTOR_SIGN), so positive
@@ -38,17 +45,19 @@ class PDController:
     counts the ticks that hit it.
     """
 
-    def __init__(self, kp: float, kd: float, max_duty: float):
+    def __init__(self, kp: float, kd: float, max_duty: float, theta_ref: float = 0.0):
         for name, v in (("kp", kp), ("kd", kd)):
             if not (math.isfinite(v) and v >= 0):
                 raise ValueError(f"{name} must be finite and >= 0: {v!r}")
+        if not (math.isfinite(theta_ref) and abs(theta_ref) <= THETA_REF_MAX_DEG):
+            raise ValueError(f"theta_ref must be within +-{THETA_REF_MAX_DEG} deg: {theta_ref!r}")
         if not (0 < max_duty <= MOTOR_MAX_DUTY):
             raise ValueError(f"max_duty must be in (0, {MOTOR_MAX_DUTY}]: {max_duty!r}")
-        self.kp, self.kd, self.max_duty = kp, kd, max_duty
+        self.kp, self.kd, self.max_duty, self.theta_ref = kp, kd, max_duty, theta_ref
         self.clipped = 0
 
     def __call__(self, theta_deg: float, rate_dps: float) -> tuple[float, float]:
-        u = self.kp * theta_deg + self.kd * rate_dps
+        u = self.kp * (theta_deg - self.theta_ref) + self.kd * rate_dps
         if u > self.max_duty:
             u, self.clipped = self.max_duty, self.clipped + 1
         elif u < -self.max_duty:

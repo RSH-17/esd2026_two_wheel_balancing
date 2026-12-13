@@ -103,6 +103,17 @@ class PDTest(unittest.TestCase):
         self.assertEqual(pd(-40.0, 0.0), (-0.3, -0.3))
         self.assertEqual(pd.clipped, 2)
 
+    def test_theta_ref_shifts_the_law(self):
+        pd = PDController(0.02, 0.001, 0.3, theta_ref=-1.85)
+        self.assertEqual(pd(-1.85, 0.0), (0.0, 0.0))          # at the balance angle: no push
+        self.assertAlmostEqual(pd(0.0, 0.0)[0], 0.037)        # upright = forward of balance -> forward
+        self.assertLess(pd(-3.0, 0.0)[0], 0)                  # behind balance -> backward
+        self.assertAlmostEqual(pd(-1.85, 50.0)[0], 0.05)      # rate term unchanged
+        self.assertEqual(PDController(0.02, 0, 0.3)(10.0, 0.0), (0.2, 0.2))  # default 0 = old law
+        for bad in (float("nan"), 5.01, -20.0):
+            with self.assertRaises(ValueError):
+                PDController(0.02, 0, 0.3, theta_ref=bad)
+
     def test_bad_settings_refused(self):
         for kp, kd, m in ((-0.1, 0, 0.3), (0.1, -1, 0.3), (float("nan"), 0, 0.3),
                           (0.1, 0, 0.0), (0.1, 0, MOTOR_MAX_DUTY + 0.01)):
@@ -216,6 +227,20 @@ class PiLoopLgpioTest(unittest.TestCase):
         self.assertEqual(s["imu_fault_tick"], s["stop_tick"])
         self.assertFalse(s["imu_fault_after_stop"])
         self.assertIn("unexpected fault", text)
+
+    def test_theta_ref_reaches_the_drive_and_the_meta(self):
+        # held still at theta -1 deg, stopped with q: probe on the forward pin 13
+        script = ([(0, -1.0)], [(200, ""), (400, "q")])
+        code, meta, text, _ = self.run_real(*script, "--tilt-plan", "none", "--theta-ref", "-2")
+        self.assertEqual(code, 1, text)  # q always exits 1
+        self.assertEqual(meta["summary"]["aborted"], "q typed")
+        self.assertEqual(meta["applied"]["controller"]["theta_ref"], -2.0)
+        # theta -1 is forward of the -2 balance angle: u = 0.02 * (+1) drives forward
+        self.assertGreater(meta["summary"]["probe"]["high_ticks_while_armed"], 150)
+        # control: same script without theta_ref drives backward (u = -0.02), pin 13 stays LOW
+        _, meta0, text0, _ = self.run_real(*script)
+        self.assertEqual(meta0["applied"]["controller"]["theta_ref"], 0.0)
+        self.assertEqual(meta0["summary"]["probe"]["high_ticks_while_armed"], 0, text0)
 
     def test_bad_arguments_refused(self):
         a = pi_loop.build_parser().parse_args(["--out", "x", "--drive", "lgpio", "--switch", "on",

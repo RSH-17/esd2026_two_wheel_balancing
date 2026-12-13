@@ -125,6 +125,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--setup", help="lgpio: how the robot is held, e.g. stand / tether (required)")
     p.add_argument("--kp", type=float, default=None, help="duty per deg (PD); omit for zero output")
     p.add_argument("--kd", type=float, default=0.0, help="duty per deg/s")
+    p.add_argument("--theta-ref", type=float, default=0.0,
+                   help="balance angle [deg] the PD law holds (arm and fall still use theta)")
     p.add_argument("--max-duty", type=float, default=BAL_MAX_DUTY, help="per-run output limit")
     p.add_argument("--probe-pin", type=int, default=None, help="lgpio: input GPIO wired to a motor pin")
     p.add_argument("--hold-mark", type=float, default=20.0,
@@ -157,13 +159,15 @@ def check_args(a) -> list[str]:
         p.append("--probe-pin and --switch are for --drive lgpio")
     if a.kp is None and a.kd:
         p.append("--kd needs --kp")
+    if a.kp is None and a.theta_ref:
+        p.append("--theta-ref needs --kp")
     return p
 
 
 def make_controller(a):
     if a.kp is None:
         return zero_controller, None
-    pd = PDController(a.kp, a.kd, a.max_duty)
+    pd = PDController(a.kp, a.kd, a.max_duty, a.theta_ref)
     return pd, pd
 
 
@@ -414,7 +418,8 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         "start": start_info,
         "applied": {
             "rate_hz": a.rate, "drive": "LgpioDrive" if real else "NullDrive",
-            "controller": {"law": "pd", "kp": a.kp, "kd": a.kd, "max_duty": a.max_duty}
+            "controller": {"law": "pd", "kp": pd.kp, "kd": pd.kd, "max_duty": pd.max_duty,
+                           "theta_ref": pd.theta_ref}
             if pd else "zero",
             "motor_sign": MOTOR_SIGN if real else None, "pwm_freq_hz": PWM_FREQ_HZ if real else None,
             "arm_max_deg": ARM_MAX_DEG if real else None, "post_stop_s": POST_STOP_S if real else None,
@@ -520,6 +525,7 @@ def start_conditions(a, read=input):
     """Asked before any pin is claimed. Returns the start info or None."""
     print("Start conditions (AGENTS.md 4-8). Answer y only if you checked it now.")
     print(f"  setup: {a.setup}")
+    print(f"  kp {a.kp}  kd {a.kd}  theta_ref {a.theta_ref:+.2f} deg  max_duty {a.max_duty}")
     stamp = lambda: time.strftime("%Y-%m-%d %H:%M:%S %Z")  # noqa: E731
     answers = []
     qs = list(CONFIRM) + [f"the robot is held as stated: {a.setup}",
