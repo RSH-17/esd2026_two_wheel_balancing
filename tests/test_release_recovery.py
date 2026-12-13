@@ -51,6 +51,13 @@ class ReleaseRecoveryTest(unittest.TestCase):
         self.assertEqual((r["e0_deg"], r["valid_start"], r["fell"]), (3.0, True, False))
         self.assertEqual((r["peak_same_deg"], r["overshoot_deg"]), (3.0, 0.0))
         self.assertEqual((r["ss_mean_deg"], r["ss_sd_deg"]), (0.0, 0.0))
+        # fixed window 5-10 s after arm: e = 0 there; 1200 ticks = 6 s < 10 s -> None
+        self.assertIsNone(r["fix_mean_deg_5_10s"])
+        es = ramp() + [0.25] * 1000 + [-3.0] * 400             # 0.25 from 6 s, then a "catch"
+        with tempfile.TemporaryDirectory() as d:
+            r = analyse(write_run(d, es))
+        self.assertAlmostEqual(r["fix_mean_deg_5_10s"], (200 * 0.0 + 800 * 0.25) / 1000, places=9)
+        self.assertEqual(r["ss_mean_deg"], -1.05)    # tail: 600 x 0.25 + 400 x -3 (the catch); fix: none
 
     def test_positive_controls_never_settles_and_falls(self):
         with tempfile.TemporaryDirectory() as d:
