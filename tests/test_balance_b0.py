@@ -8,6 +8,7 @@ while the motor pin it is "wired" to has a PWM duty above 0, which is how the
 B1 jumper (motor output -> input GPIO) is meant to be read.
 """
 
+import csv
 import io
 import json
 import os
@@ -114,6 +115,30 @@ class PDTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 PDController(0.02, 0, 0.3, theta_ref=bad)
 
+    def test_integral_sign_size_windup_and_reset(self):
+        pd = PDController(0.0, 0.0, 0.3, theta_ref=-1.0, ki=0.1, rate_hz=200.0)
+        for _ in range(200):                       # e = +1 deg for 1 s
+            u = pd(0.0, 0.0)
+        self.assertAlmostEqual(pd.integral, 1.0, places=9)
+        self.assertAlmostEqual(u[0], 0.1, places=9)
+        self.assertAlmostEqual(pd.u_i, 0.1, places=9)
+        for _ in range(20000):                     # e = +10 deg for 100 s: windup limit
+            u = pd(9.0, 0.0)
+        self.assertAlmostEqual(pd.ki * pd.integral, 0.3, places=9)
+        self.assertEqual(u[0], 0.3)
+        for _ in range(200):                       # e = -2 deg for 1 s: unwinds at once
+            u = pd(-3.0, 0.0)
+        self.assertAlmostEqual(pd.integral, 3.0 - 2.0, places=9)
+        pd.reset()
+        self.assertEqual((pd.integral, pd.u_i), (0.0, 0.0))
+        self.assertTrue(all(map(lambda x: x != x, pd(float("nan"), 0.0))))  # NaN out
+        self.assertEqual(pd.integral, 0.0)
+        old, new = PDController(0.02, 0.001, 0.3), PDController(0.02, 0.001, 0.3, ki=0.0)
+        for th in (-5.0, 0.0, 3.0, 40.0):
+            self.assertEqual(old(th, 7.0), new(th, 7.0))
+        with self.assertRaises(ValueError):
+            PDController(0.02, 0, 0.3, ki=-0.1)
+
     def test_bad_settings_refused(self):
         for kp, kd, m in ((-0.1, 0, 0.3), (0.1, -1, 0.3), (float("nan"), 0, 0.3),
                           (0.1, 0, 0.0), (0.1, 0, MOTOR_MAX_DUTY + 0.01)):
@@ -145,6 +170,8 @@ class PiLoopLgpioTest(unittest.TestCase):
             if os.path.exists(out + "-meta.json"):
                 with open(out + "-meta.json") as f:
                     meta = json.load(f)
+                with open(out + ".csv") as f:
+                    meta["_rows"] = list(csv.DictReader(f))
             return code, meta, buf.getvalue(), lg
 
     def test_fall_cuts_off_and_the_probe_goes_low(self):
@@ -241,6 +268,28 @@ class PiLoopLgpioTest(unittest.TestCase):
         _, meta0, text0, _ = self.run_real(*script)
         self.assertEqual(meta0["applied"]["controller"]["theta_ref"], 0.0)
         self.assertEqual(meta0["summary"]["probe"]["high_ticks_while_armed"], 0, text0)
+
+    def test_integral_runs_only_while_armed_and_is_logged(self):
+        # still at theta -1 deg, theta_ref -2 (e = +1), Enter at read 200, q at read 600
+        code, meta, text, _ = self.run_real([(0, -1.0)], [(200, ""), (600, "q")],
+                                            "--tilt-plan", "none", "--theta-ref", "-2",
+                                            "--ki", "0.05")
+        self.assertEqual(code, 1, text)  # q
+        c = meta["applied"]["controller"]
+        self.assertEqual((c["law"], c["ki"], c["i_dt_s"]), ("pid", 0.05, 0.005))
+        rows = meta["_rows"]
+        armed = [r for r in rows if r["state"] == "ARMED"]
+        before = [r for r in rows if r["state"] == "DISARMED"]
+        self.assertTrue(all(float(r["u_i"]) == 0.0 for r in before))
+        n = len(armed)
+        self.assertGreater(n, 300)
+        # u_i grows about 0.05 * 1 deg * 0.005 s per armed tick
+        self.assertAlmostEqual(float(armed[-1]["u_i"]), 0.05 * 0.005 * n, delta=0.05 * 0.005 * 20)
+        self.assertGreater(float(armed[-1]["u_l"]), float(armed[0]["u_l"]) + 0.05)
+        _, meta0, _, _ = self.run_real([(0, -1.0)], [(200, ""), (600, "q")],
+                                       "--tilt-plan", "none", "--theta-ref", "-2")
+        self.assertEqual(meta0["applied"]["controller"]["law"], "pd")
+        self.assertTrue(all(float(r["u_i"]) == 0.0 for r in meta0["_rows"]))
 
     def test_bad_arguments_refused(self):
         a = pi_loop.build_parser().parse_args(["--out", "x", "--drive", "lgpio", "--switch", "on",
