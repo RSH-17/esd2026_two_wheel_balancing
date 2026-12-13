@@ -29,6 +29,7 @@ def zero_controller(theta_deg: float, rate_dps: float) -> tuple[float, float]:
 
 
 THETA_REF_MAX_DEG = 5.0  # assumption: the balance angle is near upright (B3a: -1.85 deg)
+REF_SHIFT_MAX_DEG = 1.0  # assumption (B12 plan, 2026-12-13 13:56): speed loop moves theta_ref at most this far
 
 
 class PDController:
@@ -44,6 +45,15 @@ class PDController:
     default = the frame face, imu_calib theta0). Only the control law uses it:
     arming and the fall cut-off still look at theta itself.
 
+    Speed loop (B12, kv > 0): no encoders, so the wheel speed is estimated
+    from the command with a first-order motor model, v_hat += (u - v_hat) *
+    dt / tau_m (duty units; tau_m is an assumption until measured). The law
+    then holds theta_ref_eff = theta_ref - kv * v_hat, the shift clipped to
+    +-REF_SHIFT_MAX_DEG: rolling backward (v_hat < 0) moves the reference
+    forward, which slows the roll. P and I both use theta_ref_eff. v_hat is
+    updated after the output, from the clipped u, so a tick uses the estimate
+    of the ticks before it. kv = 0 gives exactly the law without it.
+
     Signs (AGENTS.md 8-B): theta > 0 and rate > 0 = leaning / falling forward,
     u > 0 = wheels drive the robot forward (drive.MOTOR_SIGN), so positive
     gains push the wheels under the body. Output is limited to +-max_duty
@@ -52,8 +62,8 @@ class PDController:
     """
 
     def __init__(self, kp: float, kd: float, max_duty: float, theta_ref: float = 0.0,
-                 ki: float = 0.0, rate_hz: float = 200.0):
-        for name, v in (("kp", kp), ("kd", kd), ("ki", ki)):
+                 ki: float = 0.0, rate_hz: float = 200.0, kv: float = 0.0, tau_m: float = 0.15):
+        for name, v in (("kp", kp), ("kd", kd), ("ki", ki), ("kv", kv)):
             if not (math.isfinite(v) and v >= 0):
                 raise ValueError(f"{name} must be finite and >= 0: {v!r}")
         if not (math.isfinite(theta_ref) and abs(theta_ref) <= THETA_REF_MAX_DEG):
@@ -62,14 +72,23 @@ class PDController:
             raise ValueError(f"max_duty must be in (0, {MOTOR_MAX_DUTY}]: {max_duty!r}")
         if not (math.isfinite(rate_hz) and rate_hz > 0):
             raise ValueError(f"rate_hz must be > 0: {rate_hz!r}")
+        if not (math.isfinite(tau_m) and tau_m >= 1.0 / rate_hz):
+            raise ValueError(f"tau_m must be finite and >= one tick: {tau_m!r}")
         self.kp, self.kd, self.max_duty, self.theta_ref = kp, kd, max_duty, theta_ref
         self.ki, self.dt = ki, 1.0 / rate_hz
         self.integral = 0.0  # deg s
         self.u_i = 0.0       # last ki * integral, for the log
+        self.kv, self.tau_m = kv, tau_m
+        self.v_hat = 0.0                 # duty units
+        self.theta_ref_eff = theta_ref   # last reference used, for the log
         self.clipped = 0
 
     def __call__(self, theta_deg: float, rate_dps: float) -> tuple[float, float]:
-        e = theta_deg - self.theta_ref
+        shift = 0.0
+        if self.kv:
+            shift = max(-REF_SHIFT_MAX_DEG, min(REF_SHIFT_MAX_DEG, -self.kv * self.v_hat))
+        self.theta_ref_eff = self.theta_ref + shift
+        e = theta_deg - self.theta_ref_eff
         if self.ki:
             self.integral += e * self.dt
             limit = self.max_duty / self.ki
@@ -84,12 +103,16 @@ class PDController:
             u, self.clipped = self.max_duty, self.clipped + 1
         elif u < -self.max_duty:
             u, self.clipped = -self.max_duty, self.clipped + 1
+        if self.kv and math.isfinite(u):
+            self.v_hat += (u - self.v_hat) * self.dt / self.tau_m
         return u, u  # NaN passes through: BalanceCore trips on it
 
     def reset(self) -> None:
-        """Zero the integral (on arm)."""
+        """Zero the integral and the speed estimate (on arm)."""
         self.integral = 0.0
         self.u_i = 0.0
+        self.v_hat = 0.0
+        self.theta_ref_eff = self.theta_ref
 
 
 @dataclass(frozen=True)

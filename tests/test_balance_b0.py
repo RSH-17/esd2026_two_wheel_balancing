@@ -139,6 +139,73 @@ class PDTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             PDController(0.02, 0, 0.3, ki=-0.1)
 
+    def test_speed_loop_off_is_the_old_law_field_by_field(self):
+        old = PDController(0.1, 0.002, 0.3, theta_ref=-0.9, ki=0.2)
+        new = PDController(0.1, 0.002, 0.3, theta_ref=-0.9, ki=0.2, kv=0.0, tau_m=0.15)
+        fields = 0
+        for k in range(2000):                      # 10 s of a slow swing past the limit
+            th, rate = -0.9 + 6.0 * ((k % 400) / 200.0 - 1.0), 30.0 * ((k % 50) / 25.0 - 1.0)
+            self.assertEqual(old(th, rate), new(th, rate))
+            for f in ("integral", "u_i", "clipped", "theta_ref_eff", "v_hat"):
+                self.assertEqual(getattr(old, f), getattr(new, f), f)
+            fields += 2 + 5
+        self.assertEqual(fields, 14000)
+        self.assertEqual(new.v_hat, 0.0)
+        self.assertEqual(new.theta_ref_eff, -0.9)
+
+    def test_speed_estimate_follows_the_command_with_tau(self):
+        # kd only: u = 0.001 * 100 = 0.1 every tick, whatever the reference does
+        pd = PDController(0.0, 0.001, 0.3, kv=1.0, tau_m=0.15, rate_hz=200.0)
+        for _ in range(30):                        # one tau = 30 ticks
+            pd(0.0, 100.0)
+        self.assertAlmostEqual(pd.v_hat, 0.1 * (1 - (1 - 1 / 30) ** 30), places=12)
+        for _ in range(970):                       # 5 s in all
+            pd(0.0, 100.0)
+        self.assertAlmostEqual(pd.v_hat, 0.1, places=6)
+
+    def test_rolling_backward_moves_the_reference_forward(self):
+        pd = PDController(0.1, 0.001, 0.3, theta_ref=-0.9, kv=1.0, tau_m=0.15)
+        for _ in range(200):                       # falling backward: u < 0, wheels roll back
+            u = pd(-0.9, -100.0)
+        self.assertLess(pd.v_hat, 0)
+        self.assertGreater(pd.theta_ref_eff, -0.9)  # reference moved forward
+        ref = PDController(0.1, 0.001, 0.3, theta_ref=-0.9)
+        for _ in range(200):
+            u0 = ref(-0.9, -100.0)
+        # with the body held at -0.9 it is now behind the moved reference, so the
+        # wheels first run further back: that tips the body forward of the old
+        # balance angle, and holding that lean then needs forward drive (the
+        # inverted pendulum's wrong-way first step); whether the whole loop then
+        # slows the roll is a model / floor question, not this test's
+        self.assertLess(u[0], u0[0])
+        fwd = PDController(0.1, 0.001, 0.3, theta_ref=-0.9, kv=1.0)
+        for _ in range(200):
+            fwd(-0.9, 100.0)
+        self.assertLess(fwd.theta_ref_eff, -0.9)    # and the other way round
+
+    def test_integral_uses_the_moved_reference(self):
+        # theta stays at theta_ref = 0, so only the moved reference can make e != 0
+        pd = PDController(0.0, 0.001, 0.3, ki=0.1, kv=1.0)
+        for _ in range(200):
+            pd(0.0, 100.0)                          # u > 0 -> v_hat > 0 -> theta_ref_eff < 0
+        self.assertLess(pd.theta_ref_eff, 0.0)
+        self.assertGreater(pd.integral, 0.0)        # e = 0 - theta_ref_eff > 0 was integrated
+
+    def test_reference_shift_is_clipped_and_reset_on_arm(self):
+        pd = PDController(0.0, 0.001, 0.3, theta_ref=-0.9, kv=100.0)
+        for _ in range(1000):
+            pd(0.0, -100.0)                         # v_hat -> -0.1, -kv * v_hat = +10 deg
+        pd(0.0, -100.0)
+        self.assertAlmostEqual(pd.theta_ref_eff, -0.9 + balance_core.REF_SHIFT_MAX_DEG, places=12)
+        pd.reset()
+        self.assertEqual((pd.v_hat, pd.theta_ref_eff, pd.integral), (0.0, -0.9, 0.0))
+        self.assertTrue(all(map(lambda x: x != x, pd(float("nan"), 0.0))))
+        self.assertEqual(pd.v_hat, 0.0)             # a NaN tick does not feed v_hat
+        for kv, tau in ((-0.1, 0.15), (float("nan"), 0.15), (1.0, 0.0), (1.0, 0.004),
+                        (1.0, float("inf"))):
+            with self.assertRaises(ValueError):
+                PDController(0.1, 0, 0.3, kv=kv, tau_m=tau)
+
     def test_bad_settings_refused(self):
         for kp, kd, m in ((-0.1, 0, 0.3), (0.1, -1, 0.3), (float("nan"), 0, 0.3),
                           (0.1, 0, 0.0), (0.1, 0, MOTOR_MAX_DUTY + 0.01)):
@@ -291,12 +358,37 @@ class PiLoopLgpioTest(unittest.TestCase):
         self.assertEqual(meta0["applied"]["controller"]["law"], "pd")
         self.assertTrue(all(float(r["u_i"]) == 0.0 for r in meta0["_rows"]))
 
+    def test_speed_loop_is_logged_and_in_the_meta(self):
+        # still at theta -1, theta_ref -2: u > 0 forward, so v_hat > 0 and the reference moves back
+        script = ([(0, -1.0)], [(200, ""), (600, "q")])
+        code, meta, text, _ = self.run_real(*script, "--tilt-plan", "none", "--theta-ref", "-2",
+                                            "--kv", "1.0", "--tau-m", "0.15")
+        self.assertEqual(code, 1, text)  # q
+        c = meta["applied"]["controller"]
+        self.assertEqual((c["kv"], c["tau_m"], c["ref_shift_max_deg"]),
+                         (1.0, 0.15, balance_core.REF_SHIFT_MAX_DEG))
+        rows = meta["_rows"]
+        before = [r for r in rows if r["state"] == "DISARMED"]
+        armed = [r for r in rows if r["state"] == "ARMED"]
+        self.assertGreater(len(armed), 300)
+        self.assertTrue(all(float(r["v_hat"]) == 0.0 for r in before))
+        self.assertTrue(all(float(r["theta_ref_eff"]) == -2.0 for r in before))
+        self.assertGreater(float(armed[-1]["v_hat"]), 0.015)
+        self.assertLess(float(armed[-1]["theta_ref_eff"]), -2.0)
+        self.assertGreater(float(armed[-1]["u_l"]), float(armed[0]["u_l"]))
+        _, meta0, _, _ = self.run_real(*script, "--tilt-plan", "none", "--theta-ref", "-2")
+        self.assertEqual(meta0["applied"]["controller"]["kv"], 0.0)
+        self.assertTrue(all(float(r["v_hat"]) == 0.0 for r in meta0["_rows"]))
+        self.assertTrue(all(float(r["theta_ref_eff"]) == -2.0 for r in meta0["_rows"]))
+
     def test_bad_arguments_refused(self):
         a = pi_loop.build_parser().parse_args(["--out", "x", "--drive", "lgpio", "--switch", "on",
                                                "--setup", "t"])
         self.assertIn("--drive lgpio needs --kp", pi_loop.check_args(a))
         a = pi_loop.build_parser().parse_args(["--out", "x", "--probe-pin", "5"])
         self.assertTrue(pi_loop.check_args(a))
+        a = pi_loop.build_parser().parse_args(["--out", "x", "--kv", "1.0"])
+        self.assertIn("--kv needs --kp", pi_loop.check_args(a))
 
 
 

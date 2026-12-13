@@ -56,7 +56,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 from hw.limits import FALL_ANGLE_DEG, MOTOR_MAX_DUTY
-from src.control.balance_core import ARMED, FAULT, BalanceCore, PDController, zero_controller
+from src.control.balance_core import (ARMED, FAULT, BalanceCore, PDController,
+                                       REF_SHIFT_MAX_DEG, zero_controller)
 from src.control.drive import (HEARTBEAT_ENV, MOTOR_SIGN, PWM_FREQ_HZ, LgpioDrive, NullDrive,
                                exit_on_sigterm, heartbeat_fd_from_env)
 from src.control.tilt_guide import DEFAULT_PLAN, DEFAULT_TOL_DEG, TiltGuide, parse_plan
@@ -70,7 +71,7 @@ ROW_FIELDS = [
     "theta_deg", "gyro_dps", "wheel_l", "wheel_r", "u_l", "u_r", "vbat", "i2c_err",
     "theta_acc_deg", "ax", "ay", "az", "temp", "gx", "gy", "gz",
     "imu_valid", "imu_fault", "state", "fault", "step_us", "paused", "q_depth",
-    "event", "probe", "seg", "u_i",
+    "event", "probe", "seg", "u_i", "v_hat", "theta_ref_eff",
 ]
 
 ARM_MAX_DEG = 5.0      # lgpio: arm only near upright
@@ -128,6 +129,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ki", type=float, default=0.0, help="duty per deg s (integral of theta - theta_ref)")
     p.add_argument("--theta-ref", type=float, default=0.0,
                    help="balance angle [deg] the PD law holds (arm and fall still use theta)")
+    p.add_argument("--kv", type=float, default=0.0,
+                   help="speed loop: deg of theta_ref shift per duty of v_hat (0 = off)")
+    p.add_argument("--tau-m", type=float, default=0.15,
+                   help="speed loop: motor time constant [s] of the v_hat model (assumption)")
     p.add_argument("--max-duty", type=float, default=BAL_MAX_DUTY, help="per-run output limit")
     p.add_argument("--probe-pin", type=int, default=None, help="lgpio: input GPIO wired to a motor pin")
     p.add_argument("--hold-mark", type=float, default=20.0,
@@ -164,13 +169,15 @@ def check_args(a) -> list[str]:
         p.append("--ki needs --kp")
     if a.kp is None and a.theta_ref:
         p.append("--theta-ref needs --kp")
+    if a.kp is None and a.kv:
+        p.append("--kv needs --kp")
     return p
 
 
 def make_controller(a):
     if a.kp is None:
         return zero_controller, None
-    pd = PDController(a.kp, a.kd, a.max_duty, a.theta_ref, a.ki, a.rate)
+    pd = PDController(a.kp, a.kd, a.max_duty, a.theta_ref, a.ki, a.rate, a.kv, a.tau_m)
     return pd, pd
 
 
@@ -363,6 +370,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                 cell(s.theta_acc_deg), *raw_cells,
                 int(s.reading.valid), s.reading.fault, s.state, s.fault, f"{step_us:.1f}",
                 paused, log.q.qsize(), event, probe, seg, f"{pd.u_i:.6f}" if pd else "",
+                f"{pd.v_hat:.6f}" if pd else "", f"{pd.theta_ref_eff:.4f}" if pd else "",
             ])
             if dt_ms is not None:
                 dts.append(dt_ms)
@@ -426,7 +434,8 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         "applied": {
             "rate_hz": a.rate, "drive": "LgpioDrive" if real else "NullDrive",
             "controller": {"law": "pid" if pd.ki else "pd", "kp": pd.kp, "ki": pd.ki, "kd": pd.kd,
-                           "max_duty": pd.max_duty, "theta_ref": pd.theta_ref, "i_dt_s": pd.dt}
+                           "max_duty": pd.max_duty, "theta_ref": pd.theta_ref, "i_dt_s": pd.dt,
+                           "kv": pd.kv, "tau_m": pd.tau_m, "ref_shift_max_deg": REF_SHIFT_MAX_DEG}
             if pd else "zero",
             "motor_sign": MOTOR_SIGN if real else None, "pwm_freq_hz": PWM_FREQ_HZ if real else None,
             "arm_max_deg": ARM_MAX_DEG if real else None, "post_stop_s": POST_STOP_S if real else None,
@@ -533,6 +542,7 @@ def start_conditions(a, read=input):
     print("Start conditions (AGENTS.md 4-8). Answer y only if you checked it now.")
     print(f"  setup: {a.setup}")
     print(f"  kp {a.kp}  ki {a.ki}  kd {a.kd}  theta_ref {a.theta_ref:+.2f} deg  max_duty {a.max_duty}")
+    print(f"  kv {a.kv}  tau_m {a.tau_m} s")
     stamp = lambda: time.strftime("%Y-%m-%d %H:%M:%S %Z")  # noqa: E731
     answers = []
     qs = list(CONFIRM) + [f"the robot is held as stated: {a.setup}",
