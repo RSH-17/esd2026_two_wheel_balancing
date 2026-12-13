@@ -322,6 +322,29 @@ class TestArmAndFaults(unittest.TestCase):
                 self.assert_latched(r, "fall")
                 self.assertEqual(r.core.arm(), [])
 
+    def test_end_trial_zeroes_and_rearm_rechecks(self):
+        r = Rig().armed()
+        w = r.drive.writes
+        self.assertTrue(r.core.end_trial())
+        s = r.step(10)
+        self.assertEqual((s.state, s.fault, s.u), (DISARMED, "", (0.0, 0.0)))
+        self.assertEqual(r.drive.writes, w + 1 + 10)   # zero writes keep the heartbeat going
+        self.assertFalse(r.core.end_trial())           # only from ARMED
+        r.fake.mode = "zero"                           # sensor fails while idle
+        r.step(400)
+        r.fake.mode = "ok"
+        r.step(400)
+        self.assertIn("IMU fault latched or not started", r.core.arm())  # arm() checks again
+        self.assertEqual(r.step().state, DISARMED)
+
+    def test_end_trial_does_not_leave_fault(self):
+        r = Rig(cal=calib(tau_s=0.001)).armed()
+        r.fake.theta_deg = FALL_ANGLE_DEG + 1
+        r.step(20)
+        self.assertEqual(r.core.state, FAULT)
+        self.assertFalse(r.core.end_trial())
+        self.assertEqual((r.core.state, r.core.fault), (FAULT, "fall"))
+
     def test_bad_command_stops(self):
         out = [(0.1, 0.2)]
         r = Rig(controller=lambda th, rate: out[0]).armed()

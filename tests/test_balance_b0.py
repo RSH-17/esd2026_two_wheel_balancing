@@ -8,6 +8,7 @@ while the motor pin it is "wired" to has a PWM duty above 0, which is how the
 B1 jumper (motor output -> input GPIO) is meant to be read.
 """
 
+import contextlib
 import csv
 import io
 import json
@@ -405,7 +406,9 @@ class PiLoopLgpioTest(unittest.TestCase):
         self.assertAlmostEqual(arm[0]["e"], 3.0, delta=0.3)
         self.assertLess(abs(arm[0]["gyro_dps"]), 1.0)
         self.assertEqual(meta["applied"]["release"],
-                         {"deg": 3.0, "tol": 0.5, "gyro_max_dps": pi_loop.RELEASE_GYRO_MAX_DPS})
+                         {"deg": 3.0, "steps": [3.0], "tol": 0.5,
+                          "gyro_max_dps": pi_loop.RELEASE_GYRO_MAX_DPS,
+                          "arm_max_deg": pi_loop.RELEASE_ARM_MAX_DEG})
         self.assertIn("READY: Enter", text)
 
     def test_release_start_refused_outside_the_band(self):
@@ -440,13 +443,106 @@ class PiLoopLgpioTest(unittest.TestCase):
                 "--tilt-plan", "none", "--theta-ref", "-0.9"]
         ok = pi_loop.build_parser().parse_args(base + ["--release-deg", "3"])
         self.assertEqual(pi_loop.check_args(ok), [])
-        for extra in (["--release-deg", "5.5"], ["--release-deg", "-4.5"],
+        ok = pi_loop.build_parser().parse_args(base + ["--release-steps", "7,8,9,10"])
+        self.assertEqual(pi_loop.check_args(ok), [])
+        for extra in (["--release-deg", "10.5"], ["--release-deg", "-9.5"],
+                      ["--release-steps", "7,8,9,10.5"], ["--release-steps", "7,x"],
+                      ["--release-steps", "7,nan"], ["--release-deg", "3", "--release-steps", "7"],
                       ["--release-deg", "3", "--release-tol", "0"],
                       ["--release-deg", "3", "--tilt-plan", "3:1"]):
             a = pi_loop.build_parser().parse_args(base + extra)
             self.assertTrue(pi_loop.check_args(a), extra)
         a = pi_loop.build_parser().parse_args(["--out", "x", "--kp", "0.1", "--release-deg", "3"])
         self.assertIn("--release-deg is for --drive lgpio with --kp", pi_loop.check_args(a))
+
+    LADDER = ("--tilt-plan", "none", "--theta-ref", "-0.9", "--release-steps", "7,8")
+
+    def run_ladder(self, imu_script, lines_script, *extra, mutate=None):
+        r, w = os.pipe()
+        os.set_blocking(w, False)
+        try:
+            with mock.patch.dict(os.environ, {pi_loop.HEARTBEAT_ENV: str(w)}):
+                ctx = mock.patch.object(*mutate) if mutate else contextlib.nullcontext()
+                with ctx:
+                    out = self.run_real(imu_script, lines_script, *(extra or self.LADDER))
+            os.close(w)
+            w = None
+            hb = b""
+            while chunk := os.read(r, 65536):
+                hb += chunk
+        finally:
+            os.close(r)
+            if w is not None:
+                os.close(w)
+        return (*out, hb)
+
+    # trial 1 at theta 6.1 (e +7), Enter ends it, tilt to 7.1 (e +8), trial 2 falls
+    # (the tilt estimate needs a few hundred reads to follow a step: complementary filter)
+    LADDER_IMU = [(0, 6.1), (310, 7.1), (700, 40.0)]
+    LADDER_KEYS = [(200, ""), (300, ""), (600, "")]
+
+    def test_ladder_two_trials_then_fall(self):
+        code, meta, text, _, hb = self.run_ladder(self.LADDER_IMU, self.LADDER_KEYS)
+        s = meta["summary"]
+        t = s["trials"]
+        self.assertEqual([x["target"] for x in t], [7.0, 8.0], text)
+        self.assertEqual([x["end"] for x in t], ["enter", "fault fall"])
+        self.assertAlmostEqual(t[0]["e0"], 7.0, delta=0.3)
+        self.assertAlmostEqual(t[1]["e0"], 8.0, delta=0.3)
+        self.assertEqual(s["final_fault"], "fall")
+        self.assertEqual(code, 0, text)  # the fall cut-off is the expected end
+        rows = meta["_rows"]
+        r7 = [r for r in rows if r["seg"] == "r7"]
+        r8 = [r for r in rows if r["seg"] == "r8"]
+        self.assertGreater(len(r7), 90)
+        self.assertGreater(len(r8), 90)
+        self.assertTrue(all(r["state"] == "ARMED" for r in r7[:-1]))
+        self.assertTrue(all(float(r["u_l"]) > 0 for r in r7[:-1]))
+        gap = [r for r in rows if t[0]["end_tick"] < int(r["tick"]) < t[1]["arm_tick"]]
+        self.assertGreater(len(gap), 100)
+        self.assertTrue(all(r["state"] == "DISARMED" and float(r["u_l"]) == 0.0 for r in gap))
+        self.assertTrue(all(int(r["probe"]) == 0 for r in gap[2:]))   # pin LOW between trials
+        # one heartbeat per write, and the writes kept going between the trials
+        self.assertEqual(hb.count(b"h"), s["drive_writes"])
+        armed_ticks = sum(1 for r in rows if r["state"] == "ARMED")
+        self.assertGreaterEqual(s["drive_writes"], armed_ticks + len(gap))
+
+    def test_positive_control_stop_between_trials_sends_no_heartbeat(self):
+        # mutation: the idle output uses stop() (no heartbeat) instead of write(0, 0)
+        orig = balance_core.BalanceCore.step
+
+        def step(core, now):
+            core.hold_zero = False
+            return orig(core, now)
+        _, meta, text, _, hb = self.run_ladder(self.LADDER_IMU, self.LADDER_KEYS,
+                                               mutate=(balance_core.BalanceCore, "step", step))
+        rows = meta["_rows"]
+        t = meta["summary"]["trials"]
+        gap = [r for r in rows if t[0]["end_tick"] < int(r["tick"]) < t[1]["arm_tick"]]
+        armed_ticks = sum(1 for r in rows if r["state"] == "ARMED")
+        self.assertLess(meta["summary"]["drive_writes"], armed_ticks + len(gap))
+
+    def test_ladder_done_ends_cleanly_and_wrong_target_is_refused(self):
+        # trial 2 first tried at e +7 (target +8): refused; then tilted to e +8 and ended
+        imu = [(0, 6.1), (410, 7.1)]
+        keys = [(200, ""), (300, ""), (400, ""), (700, ""), (800, "")]
+        code, meta, text, _, _ = self.run_ladder(imu, keys)
+        s = meta["summary"]
+        self.assertEqual(code, 0, text)
+        self.assertEqual([x["end"] for x in s["trials"]], ["enter", "enter"])
+        self.assertEqual(s["events"][-1]["event"], "estop (release steps done)")
+        refused = [e for e in s["events"] if e["event"] == "arm_refused"]
+        self.assertEqual(len(refused), 1)
+        self.assertTrue(any("not within +8.00" in w for w in refused[0]["why"]), refused)
+        self.assertEqual(s["probe"]["high_ticks_after_stop"], 0)
+
+    def test_upright_arm_still_limited_to_5_deg(self):
+        code, meta, text, _ = self.run_real([(0, 6.1)], [(200, ""), (400, "q")],
+                                            "--tilt-plan", "none", "--theta-ref", "-0.9")
+        s = meta["summary"]
+        self.assertIsNone(s["armed_tick"], text)
+        refused = [e for e in s["events"] if e["event"] == "arm_refused"]
+        self.assertTrue(any(f"not within {pi_loop.ARM_MAX_DEG} deg" in w for w in refused[0]["why"]))
 
     def test_bad_arguments_refused(self):
         a = pi_loop.build_parser().parse_args(["--out", "x", "--drive", "lgpio", "--switch", "on",

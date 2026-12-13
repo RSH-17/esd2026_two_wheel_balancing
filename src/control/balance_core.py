@@ -1,6 +1,8 @@
 """One control step: IMU health -> tilt estimate -> arm/fault state -> drive.
 
 States: DISARMED -> (arm) -> ARMED -> (any fault) -> FAULT.
+ARMED -> (end_trial, operator) -> DISARMED: not a fault; the output stays 0
+and arm() must pass all its checks again (release ladder, B12).
 FAULT keeps the output at zero until prepare() has restarted and settled the
 sensor AND arm() is called again. A sensor that recovers by itself never
 re-enables the output. No threads or hardware here, so tests can drive it
@@ -136,6 +138,7 @@ class BalanceCore:
         self.filter = ComplementaryFilter(calib.tau_s) if calib else None
         self.state = DISARMED
         self.fault = ""
+        self.hold_zero = False  # after end_trial: keep writing 0 so the supervisor heartbeat continues
         self.theta: float | None = None
         self._t_prev: float | None = None
         self.drive.stop()
@@ -164,6 +167,18 @@ class BalanceCore:
         if not problems:
             self.state, self.fault = ARMED, ""
         return problems
+
+    def end_trial(self) -> bool:
+        """Operator ends a trial that did not fault: ARMED -> DISARMED with the
+        output at 0. From then on the idle output is write(0, 0), not stop(),
+        because the supervisor kills the child 50 ms after the last heartbeat
+        (one per write). Returns False (and changes nothing) unless ARMED."""
+        if self.state != ARMED:
+            return False
+        self.state = DISARMED
+        self.hold_zero = True
+        self.drive.write(0.0, 0.0)
+        return True
 
     def disarm(self, reason: str) -> None:
         """Stop from outside (operator abort): output 0 and latch FAULT."""
@@ -203,6 +218,8 @@ class BalanceCore:
                 self.drive.write(*u)
             else:
                 self._trip("bad_command")
+        elif self.state == DISARMED and self.hold_zero and not getattr(self.drive, "estopped", False):
+            self.drive.write(0.0, 0.0)  # after an estop (run ending) stop() below is a no-op
         else:
             self.drive.stop()
         return Step(r, theta_acc, self.theta, rate, self.drive.last, self.state, self.fault)

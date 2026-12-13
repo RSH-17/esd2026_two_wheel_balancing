@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import platform
 import queue
@@ -56,7 +57,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 from hw.limits import FALL_ANGLE_DEG, MOTOR_MAX_DUTY
-from src.control.balance_core import (ARMED, FAULT, BalanceCore, PDController,
+from src.control.balance_core import (ARMED, DISARMED, FAULT, BalanceCore, PDController,
                                        REF_SHIFT_MAX_DEG, zero_controller)
 from src.control.drive import (HEARTBEAT_ENV, MOTOR_SIGN, PWM_FREQ_HZ, LgpioDrive, NullDrive,
                                exit_on_sigterm, heartbeat_fd_from_env)
@@ -77,6 +78,7 @@ ROW_FIELDS = [
 ARM_MAX_DEG = 5.0      # lgpio: arm only near upright
 POST_STOP_S = 1.0      # lgpio: keep logging (and probing) this long after a stop
 BAL_MAX_DUTY = 0.30    # default per-run output limit (assumption, 2026-12-13 plan)
+RELEASE_ARM_MAX_DEG = 10.0  # release start only: |theta| at arm (B12 plan, 14:48); upright arm stays 5
 RELEASE_GYRO_MAX_DPS = 10.0  # release start: the hand must be still at arm (assumption, B12 14:28)
 VBAT_MIN = 9.9         # pack low-voltage cut-off (assumption, 3.3 V per cell)
 assert BAL_MAX_DUTY <= MOTOR_MAX_DUTY
@@ -142,6 +144,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tilt-tol", type=float, default=DEFAULT_TOL_DEG, help="lgpio: band [deg]")
     p.add_argument("--release-deg", type=float, default=None,
                    help="lgpio: arm only with theta - theta_ref within --release-tol of this [deg]")
+    p.add_argument("--release-steps", default=None,
+                   help="lgpio: release ladder, e.g. 7,8,9,10 [deg]; Enter while armed ends a trial")
     p.add_argument("--release-tol", type=float, default=0.5, help="lgpio: band [deg]")
     p.add_argument("--pause-at", type=float, default=None, help="seconds")
     p.add_argument("--pause-ms", type=float, default=100.0)
@@ -175,16 +179,37 @@ def check_args(a) -> list[str]:
         p.append("--theta-ref needs --kp")
     if a.kp is None and a.kv:
         p.append("--kv needs --kp")
-    if a.release_deg is not None:
+    targets = None
+    if a.release_deg is not None and a.release_steps is not None:
+        p.append("give --release-deg or --release-steps, not both")
+    else:
+        try:
+            targets = release_targets(a)
+        except ValueError as e:
+            p.append(str(e))
+    if targets:
         if a.drive != "lgpio" or a.kp is None:
             p.append("--release-deg is for --drive lgpio with --kp")
         elif a.tilt_plan != "none":
             p.append("--release-deg needs --tilt-plan none")
         elif not (0 < a.release_tol <= 2.0):
             p.append("--release-tol must be in (0, 2] deg")
-        elif not abs(a.theta_ref + a.release_deg) + a.release_tol <= ARM_MAX_DEG:
-            p.append(f"--theta-ref + --release-deg +- tol must stay within {ARM_MAX_DEG} deg")
+        elif not all(abs(a.theta_ref + d) + a.release_tol <= RELEASE_ARM_MAX_DEG for d in targets):
+            p.append(f"--theta-ref + release target +- tol must stay within {RELEASE_ARM_MAX_DEG} deg")
     return p
+
+
+def release_targets(a) -> list[float]:
+    """Release targets [deg] in trial order (empty = no release start)."""
+    if a.release_steps is not None:
+        try:
+            out = [float(x) for x in a.release_steps.split(",")]
+        except ValueError:
+            raise ValueError(f"--release-steps must be numbers like 7,8,9,10: {a.release_steps!r}")
+        if not out or not all(math.isfinite(x) for x in out):
+            raise ValueError(f"--release-steps must be numbers like 7,8,9,10: {a.release_steps!r}")
+        return out
+    return [] if a.release_deg is None else [a.release_deg]
 
 
 def make_controller(a):
@@ -233,7 +258,13 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
     core.prepare(time.monotonic())
     guide = TiltGuide(parse_plan(a.tilt_plan), a.tilt_tol) if real and a.tilt_plan != "none" else None
     shown = {"theta": None, "on": False, "gyro": None}  # read by the display thread only
-    release = a.release_deg is not None and real
+    targets = release_targets(a) if real else []
+    release = bool(targets)
+    trials: list[dict] = []  # one per arm in a release run
+    cur = {"i": 0}           # index of the next / current release target
+
+    def target():
+        return targets[min(cur["i"], len(targets) - 1)]
 
     def release_check(theta, gyro):
         """Problems with the release start (empty = ready)."""
@@ -241,9 +272,9 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
             return ["no tilt / rate yet"]
         why = []
         e = theta - a.theta_ref
-        if not abs(e - a.release_deg) <= a.release_tol:
+        if not abs(e - target()) <= a.release_tol:
             why.append(f"theta - theta_ref {e:+.2f} deg is not within "
-                       f"{a.release_deg:+.2f} +- {a.release_tol:g}")
+                       f"{target():+.2f} +- {a.release_tol:g}")
         if not abs(gyro) <= RELEASE_GYRO_MAX_DPS:
             why.append(f"gyro {gyro:+.1f} dps is not within {RELEASE_GYRO_MAX_DPS:g} (hold still)")
         return why
@@ -257,7 +288,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                 ok = "READY: Enter" if not release_check(th, g) else "-"
                 e = "  --  " if th is None else f"{th - a.theta_ref:+6.2f}"
                 gs = "  --  " if g is None else f"{g:+6.1f}"
-                print(f"\r  theta - theta_ref {e} deg (target {a.release_deg:+.2f} +- "
+                print(f"\r  trial {cur['i'] + 1}/{len(targets)}  theta - theta_ref {e} deg (target {target():+.2f} +- "
                       f"{a.release_tol:g})  gyro {gs} dps  {ok}      ", end="", flush=True)
             if shown["on"] and guide is not None:
                 key = (guide.started, guide.i)
@@ -325,21 +356,38 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                         break
                     if text.lower() == "q":
                         if stop_tick is None:
+                            if trials and trials[-1]["end"] is None:
+                                trials[-1].update(end_tick=tick, end="q")
                             aborted = aborted or "q typed"
                             core.disarm("abort")
                             stop_now(tick, "q typed")
                             event = "q"
+                    elif text == "" and release and core.state == ARMED and stop_tick is None:
+                        core.end_trial()
+                        event = "trial_end"
+                        trials[-1].update(end_tick=tick, end="enter")
+                        events.append({"tick": tick, "event": "trial_end", "target": target()})
+                        cur["i"] += 1
+                        if cur["i"] >= len(targets):
+                            print(f"\nTRIAL END  at tick {tick}: all {len(targets)} trials done.")
+                            stop_now(tick, "release steps done")
+                        else:
+                            print(f"\nTRIAL END  at tick {tick}. Output 0. Next: trial "
+                                  f"{cur['i'] + 1}/{len(targets)}, target {target():+.2f} deg. "
+                                  "Tilt, hold still, Enter.", flush=True)
                     elif (text == "" and guide is not None and armed_tick is not None
                           and not guide.started and stop_tick is None):
                         guide.start()
                         event = "plan_start"
                         events.append({"tick": tick, "event": "plan_start", "theta": core.theta})
-                    elif text == "" and armed_tick is None and stop_tick is None:
+                    elif text == "" and (armed_tick is None or (release and core.state == DISARMED)) \
+                            and stop_tick is None:
                         why = []
+                        arm_max = RELEASE_ARM_MAX_DEG if release else ARM_MAX_DEG
                         if not monitor.ready:
                             why.append("IMU not settled")
-                        if core.theta is None or not abs(core.theta) <= ARM_MAX_DEG:
-                            why.append(f"tilt {core.theta} deg is not within {ARM_MAX_DEG} deg")
+                        if core.theta is None or not abs(core.theta) <= arm_max:
+                            why.append(f"tilt {core.theta} deg is not within {arm_max} deg")
                         if release:
                             why += release_check(core.theta, last_gyro)
                         why = why or core.arm()
@@ -348,7 +396,12 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                             print(f"  not armed: {why}")
                             events.append({"tick": tick, "event": "arm_refused", "why": why})
                         else:
-                            armed_tick, event = tick, "arm"
+                            armed_tick = tick if armed_tick is None else armed_tick
+                            event = "arm"
+                            if release:
+                                trials.append({"target": target(), "arm_tick": tick,
+                                               "e0": core.theta - a.theta_ref, "gyro0_dps": last_gyro,
+                                               "end_tick": None, "end": None})
                             if pd:
                                 pd.reset()
                             shown["on"] = False
@@ -359,13 +412,17 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
 
             s = core.step(t_start / 1e9)
             last_gyro = s.gyro_dps
-            if release and armed_tick is None and stop_tick is None and monitor.ready:
+            if release and core.state == DISARMED and stop_tick is None and monitor.ready:
                 shown["theta"], shown["gyro"], shown["on"] = s.theta_deg, s.gyro_dps, True
             if real and s.state == FAULT and stop_tick is None:
                 shown["on"] = False
                 print()
                 stop_now(tick, f"fault {s.fault}")
+                if trials and trials[-1]["end"] is None:
+                    trials[-1].update(end_tick=tick, end=f"fault {s.fault}")
             seg = ""
+            if release and trials and (trials[-1]["end"] is None or trials[-1]["end_tick"] == tick):
+                seg = f"r{trials[-1]['target']:g}"
             if guide is not None and s.state == ARMED and s.theta_deg is not None:
                 seg = guide.label
                 if guide.update(s.theta_deg, s.u[0], (dt_ms or 0.0) / 1e3) == "next":
@@ -455,6 +512,8 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
     # cut-off) cannot have affected the drive: it is a note, not a failure.
     imu_after_stop = bool(real and stop_tick is not None and imu_fault_tick is not None
                           and imu_fault_tick > stop_tick)
+    if trials and trials[-1]["end"] is None:
+        trials[-1]["end"] = "q" if aborted == "q typed" else (aborted or "duration")
     summary = {
         "ticks": ticks, "rows_written": log.rows_written, "overruns": overruns,
         "dt_ms": dist(dts), "work_us": dist(works), "step_us": dist(steps),
@@ -468,6 +527,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         "drive_writes": drive.writes, "drive_clipped": drive.clipped,
         "pd_clipped": pd.clipped if pd else None,
         "tilt_guide": guide.summary() if guide else None,
+        "trials": trials if release else None,
         "probe": None if probe_h is None else {
             "pin": a.probe_pin, "high_ticks_while_armed": probe_hi_armed,
             "ticks_after_stop": probe_n_after, "high_ticks_after_stop": probe_hi_after},
@@ -483,8 +543,10 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
             if pd else "zero",
             "motor_sign": MOTOR_SIGN if real else None, "pwm_freq_hz": PWM_FREQ_HZ if real else None,
             "arm_max_deg": ARM_MAX_DEG if real else None,
-            "release": {"deg": a.release_deg, "tol": a.release_tol,
-                        "gyro_max_dps": RELEASE_GYRO_MAX_DPS} if release else None, "post_stop_s": POST_STOP_S if real else None,
+            "release": {"deg": targets[0] if len(targets) == 1 else None,
+                        "steps": targets, "tol": a.release_tol,
+                        "gyro_max_dps": RELEASE_GYRO_MAX_DPS,
+                        "arm_max_deg": RELEASE_ARM_MAX_DEG} if release else None, "post_stop_s": POST_STOP_S if real else None,
             "motor_max_duty": MOTOR_MAX_DUTY, "fall_angle_deg": FALL_ANGLE_DEG,
             "imu_registers_readback": monitor.applied, "i2c_clock_hz": i2c_clock_hz(1),
             "calib": vars(calib) if calib else None, "calib_note": calib_note,
@@ -589,8 +651,8 @@ def start_conditions(a, read=input):
     print(f"  setup: {a.setup}")
     print(f"  kp {a.kp}  ki {a.ki}  kd {a.kd}  theta_ref {a.theta_ref:+.2f} deg  max_duty {a.max_duty}")
     print(f"  kv {a.kv}  tau_m {a.tau_m} s")
-    if a.release_deg is not None:
-        print(f"  release start: hold theta - theta_ref at {a.release_deg:+.2f} +- {a.release_tol:g} deg, "
+    if release_targets(a):
+        print(f"  release start: hold theta - theta_ref at {release_targets(a)} +- {a.release_tol:g} deg, "
               f"still (|gyro| <= {RELEASE_GYRO_MAX_DPS:g} dps), Enter, then let go")
     stamp = lambda: time.strftime("%Y-%m-%d %H:%M:%S %Z")  # noqa: E731
     answers = []
