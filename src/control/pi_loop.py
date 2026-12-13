@@ -23,7 +23,7 @@
     arming the output goes to 0, then estop, and the run ends (fixed length);
   - --demo skips the start-condition questions and the battery entry (the
     operator checks them; meta start.confirm = "skipped (demo)", vbat null).
-Disk writes happen in the log thread reused from loop_bench.
+Disk writes happen in the log thread (src/common/runtime.py).
 
 Outputs: <out>.csv (one row per tick) and <out>-meta.json (applied settings).
 Without a measured calibration file the loop still logs raw data, but the
@@ -62,12 +62,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 from hw.limits import (ARM_MAX_DEG, BAL_MAX_DUTY, FALL_ANGLE_DEG, MOTOR_MAX_DUTY, REF_SHIFT_MAX_DEG,
                        RELEASE_ARM_MAX_DEG, RELEASE_GYRO_MAX_DPS, VBAT_MIN)
+from src.common.runtime import LogThread, i2c_clock_hz, pct, read_text
 from src.control.balance_core import (ARMED, DISARMED, FAULT, BalanceCore, PDController,
                                        zero_controller)
 from src.control.drive import (HEARTBEAT_ENV, MOTOR_SIGN, PWM_FREQ_HZ, LgpioDrive, NullDrive,
                                exit_on_sigterm, heartbeat_fd_from_env)
 from src.control.tilt_guide import DEFAULT_PLAN, DEFAULT_TOL_DEG, TiltGuide, parse_plan
-from src.control.loop_bench import LogThread, i2c_clock_hz, pct, read_text
 from src.sensing import imu_monitor as im
 from src.sensing.imu_calib import DEFAULT_PATH, CalibError, load_calib
 
