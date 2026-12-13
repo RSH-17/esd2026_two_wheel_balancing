@@ -17,7 +17,7 @@ from typing import Callable
 
 from hw.limits import FALL_ANGLE_DEG, MOTOR_MAX_DUTY, REF_SHIFT_MAX_DEG, THETA_REF_MAX_DEG
 from src.control.complementary import ComplementaryFilter
-from src.sensing.imu_calib import ImuCalib, accel_theta_deg, gyro_theta_rate_dps
+from src.sensing.imu_calib import ImuCalib, check_axes, tilt_inputs
 from src.sensing.imu_monitor import ImuMonitor, ImuReading
 
 DISARMED, ARMED, FAULT = "DISARMED", "ARMED", "FAULT"
@@ -132,6 +132,10 @@ class Step:
 class BalanceCore:
     def __init__(self, monitor: ImuMonitor, calib: ImuCalib | None, drive,
                  controller: Controller = zero_controller):
+        if calib is not None:
+            bad = check_axes(calib, monitor.spec)
+            if bad:
+                raise ValueError("; ".join(bad))
         self.monitor = monitor
         self.calib = calib
         self.drive = drive
@@ -203,8 +207,7 @@ class BalanceCore:
             if self.state == ARMED:
                 self._trip(r.fault or "imu_not_valid")
         elif self.calib:
-            theta_acc = accel_theta_deg(r.raw.ax, r.raw.az, self.calib)
-            rate = gyro_theta_rate_dps(r.raw.gy, self.calib)
+            theta_acc, rate = tilt_inputs(r.raw, self.calib)
             dt = 0.0 if self._t_prev is None else now - self._t_prev
             self.theta = self.filter.update(theta_acc, rate, dt)
             self._t_prev = now

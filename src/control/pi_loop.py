@@ -67,7 +67,7 @@ from src.control.drive import (HEARTBEAT_ENV, MOTOR_SIGN, PWM_FREQ_HZ, LgpioDriv
                                exit_on_sigterm, heartbeat_fd_from_env)
 from src.control.tilt_guide import DEFAULT_PLAN, DEFAULT_TOL_DEG, TiltGuide, parse_plan
 from src.sensing import imu_monitor as im
-from src.sensing.imu_calib import DEFAULT_PATH, CalibError, load_calib
+from src.sensing.imu_calib import DEFAULT_PATH, CalibError, check_axes, load_calib
 from src.sensing.imu_device import DEFAULT_IMU, IMU_KINDS, open_imu
 
 ROW_HEAD = [
@@ -247,7 +247,11 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
     calib, calib_note = None, ""
     try:
         calib = load_calib(a.calib)
+        bad_axes = check_axes(calib, device.spec)
+        if bad_axes:
+            raise CalibError("; ".join(bad_axes))
     except CalibError as e:
+        calib = None
         calib_note = str(e)
         print(f"NOTE  no usable calibration, tilt not computed: {calib_note}")
         if a.arm or real:
@@ -257,7 +261,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     started = time.strftime("%Y-%m-%d %H:%M:%S %Z")
     dev = InjectI2cError(device)
-    monitor = im.ImuMonitor(dev)
+    monitor = im.ImuMonitor(dev, sat_fields=(calib.rate_axis,) if calib else None)
     controller, pd = make_controller(a)
     if real:
         drive = LgpioDrive(lg, heartbeat_fd=heartbeat_fd_from_env())

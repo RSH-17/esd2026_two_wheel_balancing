@@ -19,16 +19,18 @@ from src.control.balance_core import ARMED, DISARMED, FAULT, BalanceCore
 from src.control.complementary import ComplementaryFilter
 from src.control.drive import NullDrive
 from src.sensing import imu_monitor as im
-from src.sensing.imu_calib import (CalibError, ImuCalib, accel_theta_deg, gyro_theta_rate_dps,
-                                   load_calib)
+from src.sensing.imu_calib import (CalibError, ImuCalib, accel_theta_deg, check_axes,
+                                   gyro_theta_rate_dps, load_calib, tilt_inputs)
 from src.sensing import mpu6050_raw as mpu
 from src.sensing.imu_device import ImuConfigError, ImuSpec
 from src.sensing.mpu6050_raw import RawSample
 
 # Test values only, NOT measured calibration
-CAL = dict(theta0_deg=0.0, gy_bias_lsb=-22.0, gyro_lsb_per_dps=131.0, ax_offset_lsb=0.0,
-           az_offset_lsb=0.0, ax_lsb_per_g=16384.0, az_lsb_per_g=16384.0, tau_s=0.5,
-           source="unit test")
+CAL = dict(theta0_deg=0.0,
+           fwd_axis="ax", fwd_sign=-1, fwd_offset_lsb=0.0, fwd_lsb_per_g=16384.0,
+           vert_axis="az", vert_sign=-1, vert_offset_lsb=0.0, vert_lsb_per_g=16384.0,
+           rate_axis="gy", rate_sign=-1, rate_bias_lsb=-22.0, rate_lsb_per_dps=131.0,
+           tau_s=0.5, source="unit test")
 DT = 0.005
 
 
@@ -162,8 +164,8 @@ class TestCalib(unittest.TestCase):
             self.assertAlmostEqual(got, deg, places=6)
 
     def test_accel_offset_scale_and_theta0(self):
-        c = calib(theta0_deg=1.5, ax_offset_lsb=200, az_offset_lsb=-1400,
-                  ax_lsb_per_g=16000, az_lsb_per_g=16800)
+        c = calib(theta0_deg=1.5, fwd_offset_lsb=200, vert_offset_lsb=-1400,
+                  fwd_lsb_per_g=16000, vert_lsb_per_g=16800)
         for deg in range(-170, 171):
             th = math.radians(deg + 1.5)
             got = accel_theta_deg(200 - 16000 * math.sin(th), -1400 - 16800 * math.cos(th), c)
@@ -191,9 +193,11 @@ class TestCalib(unittest.TestCase):
 
     def test_load_refuses_unmeasured_or_bad_files(self):
         bad = [{**CAL, "theta0_deg": None}, {**CAL, "tau_s": 0}, {**CAL, "source": " "},
-               {**CAL, "gyro_lsb_per_dps": -131}, {**CAL, "gy_bias_lsb": float("nan")},
-               {**CAL, "az_lsb_per_g": True}, {**CAL, "typo": 1},
-               {k: v for k, v in CAL.items() if k != "gy_bias_lsb"}, [1]]
+               {**CAL, "rate_lsb_per_dps": -131}, {**CAL, "rate_bias_lsb": float("nan")},
+               {**CAL, "vert_lsb_per_g": True}, {**CAL, "typo": 1},
+               {k: v for k, v in CAL.items() if k != "rate_bias_lsb"}, [1],
+               {**CAL, "rate_sign": 0}, {**CAL, "fwd_sign": True}, {**CAL, "vert_sign": -1.5},
+               {**CAL, "rate_axis": None}, {**CAL, "fwd_axis": ""}, {**CAL, "vert_axis": "ax"}]
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "c.json")
             with self.assertRaises(CalibError):
@@ -206,6 +210,40 @@ class TestCalib(unittest.TestCase):
             with open(path, "w") as f:
                 json.dump(CAL, f)
             self.assertEqual(load_calib(path), calib())
+
+    def test_committed_calibration_loads_and_matches_the_mpu(self):
+        c = load_calib()  # src/sensing/imu_calib.json
+        self.assertEqual(check_axes(c, mpu.SPEC), [])
+        self.assertEqual((c.fwd_axis, c.vert_axis, c.rate_axis), ("ax", "az", "gy"))
+
+    def test_axes_the_imu_does_not_have_are_refused(self):
+        bad = check_axes(calib(rate_axis="pitch_rate"), mpu.SPEC)
+        self.assertEqual(len(bad), 1)
+        self.assertIn("rate_axis 'pitch_rate'", bad[0])
+        with self.assertRaises(ValueError):
+            BalanceCore(im.ImuMonitor(FakeImu()), calib(fwd_axis="x_acc"), NullDrive())
+
+    def test_remounted_axes_give_the_same_tilt(self):
+        # the same pose seen by a sensor turned 90 deg about its vertical: forward is
+        # now +Y (fwd ay, sign -1) and the tilt rotation is about -X (rate gx, sign +1)
+        c0, c1 = calib(), calib(fwd_axis="ay", rate_axis="gx", rate_sign=1)
+        for deg in (-30.0, -5.0, 0.0, 7.5, 25.0):
+            th = math.radians(deg)
+            ax, az = round(-16384 * math.sin(th)), round(-16384 * math.cos(th))
+            gy = -22 - 655  # leaning forward at 5 dps
+            r0 = RawSample(ax=ax, ay=-330, az=az, temp=0, gx=100, gy=gy, gz=0)
+            r1 = RawSample(ax=-330, ay=ax, az=az, temp=0, gx=-gy - 44, gy=100, gz=0)
+            self.assertEqual(tilt_inputs(r0, c0), tilt_inputs(r1, c1))
+
+    def test_signs_are_bit_exact_with_the_old_formula(self):
+        c = calib(fwd_offset_lsb=405.2, vert_offset_lsb=-1215.6, fwd_lsb_per_g=16561.5,
+                  vert_lsb_per_g=16559.8, rate_bias_lsb=-20.27, theta0_deg=0.803)
+        for ax, az, gy in ((-4410, -17101, -431), (20, -17818, 595), (0, -16384, -20), (16000, 300, 32767)):
+            x_g = (ax - 405.2) / 16561.5
+            z_g = (az + 1215.6) / 16559.8
+            old = math.degrees(math.atan2(-x_g, -z_g)) - 0.803
+            self.assertEqual(accel_theta_deg(ax, az, c), (old + 180.0) % 360.0 - 180.0)
+            self.assertEqual(gyro_theta_rate_dps(gy, c), -(gy - -20.27) / 131.0)
 
 
 class TestFilterAndDrive(unittest.TestCase):

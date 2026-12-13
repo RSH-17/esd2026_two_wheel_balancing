@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 from src.control.complementary import ComplementaryFilter  # noqa: E402
 from src.sensing import imu_monitor as im  # noqa: E402
 from src.sensing.imu_device import DEFAULT_IMU, IMU_KINDS, open_imu  # noqa: E402
-from src.sensing.imu_calib import accel_theta_deg, gyro_theta_rate_dps, load_calib  # noqa: E402
+from src.sensing.imu_calib import CalibError, check_axes, load_calib, tilt_inputs  # noqa: E402
 
 
 def main() -> int:
@@ -30,7 +30,10 @@ def main() -> int:
     filt = ComplementaryFilter(calib.tau_s)
     period = 1.0 / a.rate
     with open_imu(a.imu) as (dev, _):
-        mon = im.ImuMonitor(dev)
+        bad_axes = check_axes(calib, dev.spec)
+        if bad_axes:
+            raise CalibError("; ".join(bad_axes))
+        mon = im.ImuMonitor(dev, sat_fields=(calib.rate_axis,))
         t0 = time.monotonic()
         mon.start(t0)
         print(f"tau_s {calib.tau_s}  theta0_deg {calib.theta0_deg}  (waiting for the IMU to settle)")
@@ -40,8 +43,7 @@ def main() -> int:
                 now = time.monotonic()
                 r = mon.update(now)
                 if r.raw is not None and r.fault == "":
-                    theta_acc = accel_theta_deg(r.raw.ax, r.raw.az, calib)
-                    rate = gyro_theta_rate_dps(r.raw.gy, calib)
+                    theta_acc, rate = tilt_inputs(r.raw, calib)
                     theta = filt.update(theta_acc, rate, 0.0 if t_prev is None else now - t_prev)
                     t_prev = now
                     if now >= next_print:
