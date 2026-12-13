@@ -19,13 +19,16 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from hw.limits import MOTOR_MAX_DUTY
+from hw.limits import FALL_ANGLE_DEG, MOTOR_MAX_DUTY
 from src.control import balance_core, pi_loop
 from src.control.balance_core import PDController
 from src.control.drive import MOTOR_SIGN, LgpioDrive
 from src.control.tilt_guide import TiltGuide, parse_plan
 from tests.test_drive import FakeLg, pwm_state
 from tests.test_imu_stage1 import CAL, FakeImu
+
+FALL = FALL_ANGLE_DEG + 5.0  # a scripted fall: past the cut-off, whatever its value
+REL_MAX = pi_loop.RELEASE_ARM_MAX_DEG
 
 
 class ProbeLg(FakeLg):
@@ -254,7 +257,7 @@ class PDTest(unittest.TestCase):
 
 class PiLoopLgpioTest(unittest.TestCase):
     """Settles in about 120 reads; Enter at read 200 (theta 3 deg -> u 0.06,
-    pin 13), fall to 40 deg at read 400."""
+    pin 13), fall past FALL_ANGLE_DEG at read 400."""
 
     def run_real(self, imu_script, lines_script, *extra, lg=None, duration="5", imu=None):
         imu = imu or ScriptedImu(imu_script)
@@ -281,7 +284,7 @@ class PiLoopLgpioTest(unittest.TestCase):
             return code, meta, buf.getvalue(), lg
 
     def test_fall_cuts_off_and_the_probe_goes_low(self):
-        code, meta, text, lg = self.run_real([(0, 3.0), (400, 40.0)], [(200, "")])
+        code, meta, text, lg = self.run_real([(0, 3.0), (400, FALL)], [(200, "")])
         s = meta["summary"]
         self.assertEqual(code, 0, text)
         self.assertEqual((s["final_fault"], s["aborted"]), ("fall", None))
@@ -300,7 +303,7 @@ class PiLoopLgpioTest(unittest.TestCase):
 
     def test_backward_lean_drives_the_other_pin(self):
         lg = ProbeLg({5: 12})
-        code, meta, text, _ = self.run_real([(0, -3.0), (400, -40.0)], [(200, "")], lg=lg)
+        code, meta, text, _ = self.run_real([(0, -3.0), (400, -FALL)], [(200, "")], lg=lg)
         self.assertEqual(code, 0, text)
         self.assertGreater(meta["summary"]["probe"]["high_ticks_while_armed"], 0)
 
@@ -322,13 +325,13 @@ class PiLoopLgpioTest(unittest.TestCase):
             self.estopped = True
         with mock.patch.object(LgpioDrive, "stop", lambda self: None), \
                 mock.patch.object(LgpioDrive, "estop", no_estop):
-            code, meta, text, _ = self.run_real([(0, 3.0), (400, 40.0)], [(200, "")])
+            code, meta, text, _ = self.run_real([(0, 3.0), (400, FALL)], [(200, "")])
         self.assertEqual(code, 1)
         self.assertIn("HIGH in", text)
 
     def test_positive_control_no_fall_limit_is_caught(self):
         with mock.patch.object(balance_core, "FALL_ANGLE_DEG", 90.0):
-            code, meta, text, _ = self.run_real([(0, 3.0), (400, 40.0)], [(200, "")])
+            code, meta, text, _ = self.run_real([(0, 3.0), (400, FALL)], [(200, "")])
         self.assertNotEqual(meta["summary"]["final_fault"], "fall")
 
     def run_sat(self, sat_from_read):
@@ -340,7 +343,7 @@ class PiLoopLgpioTest(unittest.TestCase):
                 imu.gy_extra = -40000
             return orig(imu)
         with mock.patch.object(ScriptedImu, "read_raw", read_raw):
-            return self.run_real([(0, 3.0), (400, 40.0)], [(200, "")])
+            return self.run_real([(0, 3.0), (400, FALL)], [(200, "")])
 
     def test_gyro_saturation_after_the_stop_is_a_note(self):
         code, meta, text, _ = self.run_sat(620)
@@ -473,8 +476,8 @@ class PiLoopLgpioTest(unittest.TestCase):
         self.assertEqual(pi_loop.check_args(ok), [])
         ok = pi_loop.build_parser().parse_args(base + ["--release-steps", "7,8,9,10"])
         self.assertEqual(pi_loop.check_args(ok), [])
-        for extra in (["--release-deg", "10.5"], ["--release-deg", "-9.5"],
-                      ["--release-steps", "7,8,9,10.5"], ["--release-steps", "7,x"],
+        for extra in (["--release-deg", str(REL_MAX + 0.5)], ["--release-deg", str(-(REL_MAX - 0.5))],
+                      ["--release-steps", f"7,8,9,{REL_MAX + 0.5}"], ["--release-steps", "7,x"],
                       ["--release-steps", "7,nan"], ["--release-deg", "3", "--release-steps", "7"],
                       ["--release-deg", "3", "--release-tol", "0"],
                       ["--release-deg", "3", "--tilt-plan", "3:1"]):
@@ -506,7 +509,7 @@ class PiLoopLgpioTest(unittest.TestCase):
 
     # trial 1 at theta 6.1 (e +7), Enter ends it, tilt to 7.1 (e +8), trial 2 falls
     # (the tilt estimate needs a few hundred reads to follow a step: complementary filter)
-    LADDER_IMU = [(0, 6.1), (310, 7.1), (700, 40.0)]
+    LADDER_IMU = [(0, 6.1), (310, 7.1), (700, FALL)]
     LADDER_KEYS = [(200, ""), (300, ""), (600, "")]
 
     def test_ladder_two_trials_then_fall(self):
@@ -637,7 +640,7 @@ class TiltGuideTest(unittest.TestCase):
 class PiLoopGuidedTest(PiLoopLgpioTest):
     """Arm at read 200 (0 deg), start the plan at 230; +10 from read 260, 0 from 500,
     -10 from 700, 40 from 950."""
-    SCRIPT = [(0, 0.0), (260, 10.0), (500, 0.0), (700, -10.0), (950, 40.0)]
+    SCRIPT = [(0, 0.0), (260, 10.0), (500, 0.0), (700, -10.0), (950, FALL)]
     PLAN = ("--tilt-plan", "+5:0.5,0:0.3,-5:0.5")
 
     def test_guided_plan_then_fall(self):
@@ -661,7 +664,7 @@ class PiLoopGuidedTest(PiLoopLgpioTest):
         self.assertEqual((g["started"], g["steps_completed"], g["segments"][0]["ticks"]), (False, 0, 0))
 
     def test_positive_control_skipped_step_fails(self):
-        script = [(0, 0.0), (260, 10.0), (500, 0.0), (950, 40.0)]  # never leans back
+        script = [(0, 0.0), (260, 10.0), (500, 0.0), (950, FALL)]  # never leans back
         code, meta, text, _ = self.run_real(script, [(200, ""), (230, "")], *self.PLAN, duration="8")
         self.assertEqual(code, 1)
         self.assertIn("tilt plan not completed: 2 of 3", text)

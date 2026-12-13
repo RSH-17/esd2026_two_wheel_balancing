@@ -13,7 +13,7 @@ SERVO_MAX_DEG = 10.0
 MOTOR_MAX_DUTY = 0.6    # fraction of full PWM duty for first runs; raise only after an approved plan
 
 # Fall cut-off: output goes to 0 beyond this tilt (AGENTS.md section 8-B)
-FALL_ANGLE_DEG = 35.0
+FALL_ANGLE_DEG = 40.0  # 35 -> 40: AGENTS.md r7, the student at 2026-12-14 05:25 (lying angles +60 / -74 deg)
 
 # Seconds a command may sit at a limit before the output returns to neutral (stall guard)
 STALL_TIMEOUT_S = 2.0
