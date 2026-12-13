@@ -367,6 +367,14 @@ class TestPiLoop(unittest.TestCase):
                 self.assertEqual(pi_loop.run(a, FakeImu()), 1)  # never overwrites a run
             return code, rows, meta, buf.getvalue()
 
+    def test_no_drive_prints_settled_and_hold_mark(self):
+        code, rows, meta, text = self.run_loop("--hold-mark", "1.0")
+        self.assertEqual(code, 0, text)
+        self.assertIn("IMU settled. Move the robot to the mat now.", text)
+        self.assertIn("t = 1 s: hold still from now until the end.", text)
+        self.assertLess(text.index("IMU settled"), text.index("hold still"))
+        self.assertEqual(text.count("hold still"), 1)  # printed once, not on every tick
+
     def test_armed_run_logs_every_tick(self):
         code, rows, meta, text = self.run_loop("--arm")
         self.assertEqual(code, 0, text)

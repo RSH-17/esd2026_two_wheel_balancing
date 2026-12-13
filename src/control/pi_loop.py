@@ -127,6 +127,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--kd", type=float, default=0.0, help="duty per deg/s")
     p.add_argument("--max-duty", type=float, default=BAL_MAX_DUTY, help="per-run output limit")
     p.add_argument("--probe-pin", type=int, default=None, help="lgpio: input GPIO wired to a motor pin")
+    p.add_argument("--hold-mark", type=float, default=20.0,
+                   help="no drive: print a 'hold still from now' line at this time [s]")
     p.add_argument("--tilt-plan", default=DEFAULT_PLAN, help="lgpio: <deg>:<s>,... or 'none'")
     p.add_argument("--tilt-tol", type=float, default=DEFAULT_TOL_DEG, help="lgpio: band [deg]")
     p.add_argument("--pause-at", type=float, default=None, help="seconds")
@@ -221,6 +223,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         disp.start()
 
     n_ticks = int(round(a.duration * a.rate))
+    hold_tick = int(round(a.hold_mark * a.rate)) if a.hold_mark < a.duration else None
     post_ticks = int(round(POST_STOP_S * a.rate))
     period_ns = int(1e9 / a.rate)
     inject_tick = None if a.inject_i2c_at is None else int(a.inject_i2c_at * a.rate)
@@ -316,6 +319,10 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                 first_ready = tick
                 if real:
                     print("IMU settled. Hold the robot upright and press Enter to arm.")
+                else:
+                    print("IMU settled. Move the robot to the mat now.", flush=True)
+            if not real and tick == hold_tick:
+                print(f"t = {a.hold_mark:g} s: hold still from now until the end.", flush=True)
             if a.arm and armed_tick is None and monitor.ready:
                 arm_problems = core.arm()  # tried on ready ticks until it succeeds once, never again
                 if not arm_problems:
