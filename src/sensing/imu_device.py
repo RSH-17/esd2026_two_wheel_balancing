@@ -18,8 +18,12 @@ the thresholds in a spec come from scouts on that sensor.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Iterator, Protocol
+
+IMU_KINDS = ("mpu6050",)  # --imu choices; add a kind here and in open_imu()
+DEFAULT_IMU = "mpu6050"
 
 
 class ImuConfigError(RuntimeError):
@@ -55,3 +59,20 @@ class ImuDevice(Protocol):
     def read_raw(self) -> Any: ...
 
     def health_check(self) -> bool: ...
+
+
+@contextmanager
+def open_imu(kind: str = DEFAULT_IMU) -> Iterator[tuple[ImuDevice, dict]]:
+    """Open the bus and the adapter for `kind`. Yields (device, settings for the meta).
+
+    The only place that knows which adapter and bus a kind uses; the loops and
+    tools take --imu and call this.
+    """
+    if kind == "mpu6050":
+        from smbus2 import SMBus
+
+        from src.sensing.mpu6050_raw import I2C_BUS, Mpu6050Device
+        with SMBus(I2C_BUS) as bus:
+            yield Mpu6050Device(bus), {"i2c_bus": I2C_BUS}
+        return
+    raise ValueError(f"unknown IMU {kind!r}; known: {', '.join(IMU_KINDS)}")
