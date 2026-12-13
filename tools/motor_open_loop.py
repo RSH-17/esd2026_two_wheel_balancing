@@ -430,7 +430,7 @@ def main(argv=None):
 
     from smbus2 import SMBus
     import lgpio
-    from src.control.loop_bench import LogThread
+    from src.common.runtime import LogThread
     from src.sensing import imu_monitor as im
     from src.sensing.imu_calib import load_calib
     from src.sensing.mpu6050_raw import I2C_BUS
