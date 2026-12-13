@@ -9,8 +9,10 @@ Usage: python3 tools/print_theta.py [--rate 200] [--every 0.1]
 import argparse
 import sys
 import time
+from pathlib import Path
 
-sys.path.insert(0, ".")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 from smbus2 import SMBus  # noqa: E402
 
 from src.control.complementary import ComplementaryFilter  # noqa: E402

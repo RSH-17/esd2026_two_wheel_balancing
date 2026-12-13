@@ -17,7 +17,8 @@ import math
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 from src.control.balance_core import PDController  # noqa: E402
 
 C = 0.68           # m/s per duty (assumption: 65 mm spec wheel, 200 rpm at duty 1, no load)
