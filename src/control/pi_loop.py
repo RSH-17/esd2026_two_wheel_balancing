@@ -228,6 +228,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
     dts, works, steps = [], [], []
     ticks = overruns = valid = thetas = pauses = 0
     first_ready = armed_tick = fault_tick = stop_tick = None
+    imu_fault_tick = None  # first tick whose reading latched an IMU fault
     arm_problems: list[str] = []
     events: list[dict] = []
     aborted = None
@@ -319,6 +320,8 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                 arm_problems = core.arm()  # tried on ready ticks until it succeeds once, never again
                 if not arm_problems:
                     armed_tick = tick
+            if imu_fault_tick is None and s.reading.fault and monitor.faulted:
+                imu_fault_tick = tick
             if fault_tick is None and s.state == FAULT:
                 fault_tick = tick
 
@@ -377,6 +380,11 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         return {"mean": statistics.mean(xs), "sd": statistics.pstdev(xs),
                 "p99": pct(xs, 0.99), "max": max(xs)} if xs else None
 
+    # An IMU fault that first latched after the motors were already stopped
+    # (e.g. the gyro saturating while the robot hits the floor after the fall
+    # cut-off) cannot have affected the drive: it is a note, not a failure.
+    imu_after_stop = bool(real and stop_tick is not None and imu_fault_tick is not None
+                          and imu_fault_tick > stop_tick)
     summary = {
         "ticks": ticks, "rows_written": log.rows_written, "overruns": overruns,
         "dt_ms": dist(dts), "work_us": dist(works), "step_us": dist(steps),
@@ -385,6 +393,8 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         "armed_tick": armed_tick, "fault_tick": fault_tick, "arm_problems": arm_problems,
         "final_state": core.state, "final_fault": core.fault, "stop_tick": stop_tick,
         "aborted": aborted, "events": events,
+        "imu_fault_tick": imu_fault_tick,
+        "imu_fault_after_stop": imu_after_stop,
         "drive_writes": drive.writes, "drive_clipped": drive.clipped,
         "pd_clipped": pd.clipped if pd else None,
         "tilt_guide": guide.summary() if guide else None,
@@ -436,7 +446,8 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         problems.append("the pause did not happen")
     expected_faults = {"fall"} | ({"abort"} if aborted else set())
     if a.inject_i2c_at is None:
-        if monitor.faulted or (core.state == FAULT and core.fault not in expected_faults):
+        if (monitor.faulted and not imu_after_stop) or (
+                core.state == FAULT and core.fault not in expected_faults):
             problems.append(f"unexpected fault: imu={monitor.counts} core={core.fault!r}")
     else:
         if dev.injected != 1 or monitor.counts["i2c"] != 1:
@@ -467,6 +478,9 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         for msg in problems:
             print(f"FAIL  {msg}")
         return 1
+    if imu_after_stop:
+        print(f"note  IMU fault {monitor.counts} first latched at tick {imu_fault_tick}, "
+              f"after the stop at tick {stop_tick} (not a failure)")
     if core.fault == "fall":
         print(f"note  fall cut-off at tick {fault_tick} (|theta| > {FALL_ANGLE_DEG} deg)")
     if core.state == ARMED:

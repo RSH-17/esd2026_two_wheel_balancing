@@ -187,6 +187,36 @@ class PiLoopLgpioTest(unittest.TestCase):
             code, meta, text, _ = self.run_real([(0, 3.0), (400, 40.0)], [(200, "")])
         self.assertNotEqual(meta["summary"]["final_fault"], "fall")
 
+    def run_sat(self, sat_from_read):
+        """Fall at read 400 (cut-off near tick 600); gyro -32768 from `sat_from_read` on."""
+        orig = ScriptedImu.read_raw
+
+        def read_raw(imu):
+            if imu.n + 1 >= sat_from_read:
+                imu.gy_extra = -40000
+            return orig(imu)
+        with mock.patch.object(ScriptedImu, "read_raw", read_raw):
+            return self.run_real([(0, 3.0), (400, 40.0)], [(200, "")])
+
+    def test_gyro_saturation_after_the_stop_is_a_note(self):
+        code, meta, text, _ = self.run_sat(620)
+        s = meta["summary"]
+        self.assertEqual(code, 0, text)
+        self.assertEqual(s["final_fault"], "fall")
+        self.assertGreater(s["imu_fault_counts"]["gyro_sat"], 0)
+        self.assertGreater(s["imu_fault_tick"], s["stop_tick"])
+        self.assertTrue(s["imu_fault_after_stop"])
+        self.assertIn("after the stop", text)
+
+    def test_positive_control_gyro_saturation_while_armed_fails(self):
+        code, meta, text, _ = self.run_sat(300)
+        s = meta["summary"]
+        self.assertEqual(code, 1, text)
+        self.assertEqual(s["final_fault"], "gyro_sat")
+        self.assertEqual(s["imu_fault_tick"], s["stop_tick"])
+        self.assertFalse(s["imu_fault_after_stop"])
+        self.assertIn("unexpected fault", text)
+
     def test_bad_arguments_refused(self):
         a = pi_loop.build_parser().parse_args(["--out", "x", "--drive", "lgpio", "--switch", "on",
                                                "--setup", "t"])
