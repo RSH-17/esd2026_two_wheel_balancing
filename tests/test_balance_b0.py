@@ -59,6 +59,19 @@ class ScriptedImu(FakeImu):
         return super().read_raw()
 
 
+class GyroScriptedImu(ScriptedImu):
+    """ScriptedImu plus a raw gyro offset (LSB) from a given read count."""
+
+    def __init__(self, script, gy_from, gy_extra):
+        super().__init__(script)
+        self.gy_from, self.gy_set = gy_from, gy_extra
+
+    def read_raw(self):
+        if self.n >= self.gy_from:
+            self.gy_extra = self.gy_set
+        return super().read_raw()
+
+
 class ScriptedLines:
     """Typed lines that appear once the IMU has been read n times."""
 
@@ -217,8 +230,8 @@ class PiLoopLgpioTest(unittest.TestCase):
     """Settles in about 120 reads; Enter at read 200 (theta 3 deg -> u 0.06,
     pin 13), fall to 40 deg at read 400."""
 
-    def run_real(self, imu_script, lines_script, *extra, lg=None, duration="5"):
-        imu = ScriptedImu(imu_script)
+    def run_real(self, imu_script, lines_script, *extra, lg=None, duration="5", imu=None):
+        imu = imu or ScriptedImu(imu_script)
         lg = lg or ProbeLg({5: 13})
         with tempfile.TemporaryDirectory() as d:
             cpath = os.path.join(d, "calib.json")
@@ -380,6 +393,60 @@ class PiLoopLgpioTest(unittest.TestCase):
         self.assertEqual(meta0["applied"]["controller"]["kv"], 0.0)
         self.assertTrue(all(float(r["v_hat"]) == 0.0 for r in meta0["_rows"]))
         self.assertTrue(all(float(r["theta_ref_eff"]) == -2.0 for r in meta0["_rows"]))
+
+    REL = ("--tilt-plan", "none", "--theta-ref", "-0.9", "--release-deg", "3")
+
+    def test_release_start_arms_inside_the_band_and_logs_it(self):
+        # held at theta 2.1 = theta_ref -0.9 + 3, still: Enter arms, q later
+        code, meta, text, _ = self.run_real([(0, 2.1)], [(200, ""), (400, "q")], *self.REL)
+        self.assertEqual(code, 1, text)  # q
+        arm = [e for e in meta["summary"]["events"] if e["event"] == "arm"]
+        self.assertEqual(len(arm), 1, text)
+        self.assertAlmostEqual(arm[0]["e"], 3.0, delta=0.3)
+        self.assertLess(abs(arm[0]["gyro_dps"]), 1.0)
+        self.assertEqual(meta["applied"]["release"],
+                         {"deg": 3.0, "tol": 0.5, "gyro_max_dps": pi_loop.RELEASE_GYRO_MAX_DPS})
+        self.assertIn("READY: Enter", text)
+
+    def test_release_start_refused_outside_the_band(self):
+        # theta 0.5: e = +1.4, not +3 +- 0.5 -> refused, never armed
+        code, meta, text, _ = self.run_real([(0, 0.5)], [(200, ""), (400, "q")], *self.REL)
+        s = meta["summary"]
+        self.assertIsNone(s["armed_tick"], text)
+        refused = [e for e in s["events"] if e["event"] == "arm_refused"]
+        self.assertEqual(len(refused), 1)
+        self.assertTrue(any("not within +3.00" in w for w in refused[0]["why"]), refused)
+        self.assertEqual(s["drive_writes"], 0)
+        # control: the same pose without --release-deg arms
+        _, meta0, _, _ = self.run_real([(0, 0.5)], [(200, ""), (400, "q")],
+                                       "--tilt-plan", "none", "--theta-ref", "-0.9")
+        self.assertIsNotNone(meta0["summary"]["armed_tick"])
+        self.assertIsNone(meta0["applied"]["release"])
+
+    def test_release_start_refused_while_moving(self):
+        # in the band but the gyro reads about 20 dps (2620 LSB) from read 190
+        imu = GyroScriptedImu([(0, 2.1)], 190, 2620)
+        code, meta, text, _ = self.run_real(None, [(200, ""), (400, "q")], *self.REL, imu=imu)
+        s = meta["summary"]
+        self.assertIsNone(s["armed_tick"], text)
+        refused = [e for e in s["events"] if e["event"] == "arm_refused"]
+        self.assertTrue(any("gyro" in w for w in refused[0]["why"]), refused)
+        # control: the same pose held still arms
+        code, meta, text, _ = self.run_real([(0, 2.1)], [(200, ""), (400, "q")], *self.REL)
+        self.assertIsNotNone(meta["summary"]["armed_tick"], text)
+
+    def test_release_arguments_checked(self):
+        base = ["--out", "x", "--drive", "lgpio", "--switch", "on", "--setup", "t", "--kp", "0.1",
+                "--tilt-plan", "none", "--theta-ref", "-0.9"]
+        ok = pi_loop.build_parser().parse_args(base + ["--release-deg", "3"])
+        self.assertEqual(pi_loop.check_args(ok), [])
+        for extra in (["--release-deg", "5.5"], ["--release-deg", "-4.5"],
+                      ["--release-deg", "3", "--release-tol", "0"],
+                      ["--release-deg", "3", "--tilt-plan", "3:1"]):
+            a = pi_loop.build_parser().parse_args(base + extra)
+            self.assertTrue(pi_loop.check_args(a), extra)
+        a = pi_loop.build_parser().parse_args(["--out", "x", "--kp", "0.1", "--release-deg", "3"])
+        self.assertIn("--release-deg is for --drive lgpio with --kp", pi_loop.check_args(a))
 
     def test_bad_arguments_refused(self):
         a = pi_loop.build_parser().parse_args(["--out", "x", "--drive", "lgpio", "--switch", "on",

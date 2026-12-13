@@ -77,6 +77,7 @@ ROW_FIELDS = [
 ARM_MAX_DEG = 5.0      # lgpio: arm only near upright
 POST_STOP_S = 1.0      # lgpio: keep logging (and probing) this long after a stop
 BAL_MAX_DUTY = 0.30    # default per-run output limit (assumption, 2026-12-13 plan)
+RELEASE_GYRO_MAX_DPS = 10.0  # release start: the hand must be still at arm (assumption, B12 14:28)
 VBAT_MIN = 9.9         # pack low-voltage cut-off (assumption, 3.3 V per cell)
 assert BAL_MAX_DUTY <= MOTOR_MAX_DUTY
 
@@ -139,6 +140,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="no drive: print a 'hold still from now' line at this time [s]")
     p.add_argument("--tilt-plan", default=DEFAULT_PLAN, help="lgpio: <deg>:<s>,... or 'none'")
     p.add_argument("--tilt-tol", type=float, default=DEFAULT_TOL_DEG, help="lgpio: band [deg]")
+    p.add_argument("--release-deg", type=float, default=None,
+                   help="lgpio: arm only with theta - theta_ref within --release-tol of this [deg]")
+    p.add_argument("--release-tol", type=float, default=0.5, help="lgpio: band [deg]")
     p.add_argument("--pause-at", type=float, default=None, help="seconds")
     p.add_argument("--pause-ms", type=float, default=100.0)
     p.add_argument("--inject-i2c-at", type=float, default=None, help="seconds")
@@ -171,6 +175,15 @@ def check_args(a) -> list[str]:
         p.append("--theta-ref needs --kp")
     if a.kp is None and a.kv:
         p.append("--kv needs --kp")
+    if a.release_deg is not None:
+        if a.drive != "lgpio" or a.kp is None:
+            p.append("--release-deg is for --drive lgpio with --kp")
+        elif a.tilt_plan != "none":
+            p.append("--release-deg needs --tilt-plan none")
+        elif not (0 < a.release_tol <= 2.0):
+            p.append("--release-tol must be in (0, 2] deg")
+        elif not abs(a.theta_ref + a.release_deg) + a.release_tol <= ARM_MAX_DEG:
+            p.append(f"--theta-ref + --release-deg +- tol must stay within {ARM_MAX_DEG} deg")
     return p
 
 
@@ -219,12 +232,33 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
     core = BalanceCore(monitor, calib, drive, controller)
     core.prepare(time.monotonic())
     guide = TiltGuide(parse_plan(a.tilt_plan), a.tilt_tol) if real and a.tilt_plan != "none" else None
-    shown = {"theta": None, "on": False}  # read by the display thread only
+    shown = {"theta": None, "on": False, "gyro": None}  # read by the display thread only
+    release = a.release_deg is not None and real
+
+    def release_check(theta, gyro):
+        """Problems with the release start (empty = ready)."""
+        if theta is None or gyro is None:
+            return ["no tilt / rate yet"]
+        why = []
+        e = theta - a.theta_ref
+        if not abs(e - a.release_deg) <= a.release_tol:
+            why.append(f"theta - theta_ref {e:+.2f} deg is not within "
+                       f"{a.release_deg:+.2f} +- {a.release_tol:g}")
+        if not abs(gyro) <= RELEASE_GYRO_MAX_DPS:
+            why.append(f"gyro {gyro:+.1f} dps is not within {RELEASE_GYRO_MAX_DPS:g} (hold still)")
+        return why
     stop_display = threading.Event()
 
     def display():
         last = None
         while not stop_display.wait(0.2):
+            if release and shown["on"]:
+                th, g = shown["theta"], shown["gyro"]
+                ok = "READY: Enter" if not release_check(th, g) else "-"
+                e = "  --  " if th is None else f"{th - a.theta_ref:+6.2f}"
+                gs = "  --  " if g is None else f"{g:+6.1f}"
+                print(f"\r  theta - theta_ref {e} deg (target {a.release_deg:+.2f} +- "
+                      f"{a.release_tol:g})  gyro {gs} dps  {ok}      ", end="", flush=True)
             if shown["on"] and guide is not None:
                 key = (guide.started, guide.i)
                 if key != last:
@@ -233,7 +267,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                 print("\r" + guide.prompt(shown["theta"]) + "      ", end="", flush=True)
 
     disp = threading.Thread(target=display, name="display", daemon=True)
-    if guide is not None:
+    if guide is not None or release:
         disp.start()
 
     n_ticks = int(round(a.duration * a.rate))
@@ -245,6 +279,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
     dts, works, steps = [], [], []
     ticks = overruns = valid = thetas = pauses = 0
     first_ready = armed_tick = fault_tick = stop_tick = None
+    last_gyro = None  # gyro_dps of the last tick, for the release check at arm
     imu_fault_tick = None  # first tick whose reading latched an IMU fault
     arm_problems: list[str] = []
     events: list[dict] = []
@@ -305,6 +340,8 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                             why.append("IMU not settled")
                         if core.theta is None or not abs(core.theta) <= ARM_MAX_DEG:
                             why.append(f"tilt {core.theta} deg is not within {ARM_MAX_DEG} deg")
+                        if release:
+                            why += release_check(core.theta, last_gyro)
                         why = why or core.arm()
                         if why:
                             event = "arm_refused"
@@ -314,11 +351,16 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                             armed_tick, event = tick, "arm"
                             if pd:
                                 pd.reset()
-                            print(f"ARMED  at tick {tick}, theta {core.theta:.2f} deg. q + Enter stops.",
+                            shown["on"] = False
+                            print(f"\nARMED  at tick {tick}, theta {core.theta:.2f} deg. q + Enter stops.",
                                   flush=True)
-                            events.append({"tick": tick, "event": "arm", "theta": core.theta})
+                            events.append({"tick": tick, "event": "arm", "theta": core.theta,
+                                           "e": core.theta - a.theta_ref, "gyro_dps": last_gyro})
 
             s = core.step(t_start / 1e9)
+            last_gyro = s.gyro_dps
+            if release and armed_tick is None and stop_tick is None and monitor.ready:
+                shown["theta"], shown["gyro"], shown["on"] = s.theta_deg, s.gyro_dps, True
             if real and s.state == FAULT and stop_tick is None:
                 shown["on"] = False
                 print()
@@ -334,7 +376,9 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
             if first_ready is None and monitor.ready:
                 first_ready = tick
                 if real:
-                    print("IMU settled. Hold the robot upright and press Enter to arm.")
+                    print("IMU settled. Hold the robot at the release tilt shown below, still, and "
+                          "press Enter to arm; let go once the wheels move." if release else
+                          "IMU settled. Hold the robot upright and press Enter to arm.")
                 else:
                     print("IMU settled. Move the robot to the mat now.", flush=True)
             if not real and tick == hold_tick:
@@ -438,7 +482,9 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                            "kv": pd.kv, "tau_m": pd.tau_m, "ref_shift_max_deg": REF_SHIFT_MAX_DEG}
             if pd else "zero",
             "motor_sign": MOTOR_SIGN if real else None, "pwm_freq_hz": PWM_FREQ_HZ if real else None,
-            "arm_max_deg": ARM_MAX_DEG if real else None, "post_stop_s": POST_STOP_S if real else None,
+            "arm_max_deg": ARM_MAX_DEG if real else None,
+            "release": {"deg": a.release_deg, "tol": a.release_tol,
+                        "gyro_max_dps": RELEASE_GYRO_MAX_DPS} if release else None, "post_stop_s": POST_STOP_S if real else None,
             "motor_max_duty": MOTOR_MAX_DUTY, "fall_angle_deg": FALL_ANGLE_DEG,
             "imu_registers_readback": monitor.applied, "i2c_clock_hz": i2c_clock_hz(1),
             "calib": vars(calib) if calib else None, "calib_note": calib_note,
@@ -543,6 +589,9 @@ def start_conditions(a, read=input):
     print(f"  setup: {a.setup}")
     print(f"  kp {a.kp}  ki {a.ki}  kd {a.kd}  theta_ref {a.theta_ref:+.2f} deg  max_duty {a.max_duty}")
     print(f"  kv {a.kv}  tau_m {a.tau_m} s")
+    if a.release_deg is not None:
+        print(f"  release start: hold theta - theta_ref at {a.release_deg:+.2f} +- {a.release_tol:g} deg, "
+              f"still (|gyro| <= {RELEASE_GYRO_MAX_DPS:g} dps), Enter, then let go")
     stamp = lambda: time.strftime("%Y-%m-%d %H:%M:%S %Z")  # noqa: E731
     answers = []
     qs = list(CONFIRM) + [f"the robot is held as stated: {a.setup}",
