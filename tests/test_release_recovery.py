@@ -9,7 +9,7 @@ import os
 import tempfile
 import unittest
 
-from tools.release_recovery import analyse
+from tools.release_recovery import analyse, analyse_trials
 
 RATE = 200.0
 
@@ -87,6 +87,45 @@ class ReleaseRecoveryTest(unittest.TestCase):
             r = analyse(write_run(d, es))                          # no release in the meta
         self.assertIsNone(r["valid_start"])
 
+
+    def test_ladder_is_split_per_trial(self):
+        # trial 1: arm 100, the ramp (settles 0.67 / 0.92 s), Enter at 100 + 600;
+        # idle 0 for 200 ticks; trial 2: arm 900, +8 then falls on, stop at 900 + 200
+        t1 = ramp()[:600]
+        es = [7.0] * 100 + [x * 7.0 / 3.0 for x in t1] + [0.0] * 200 + \
+             [8.0 + 0.2 * k for k in range(200)] + [40.0] * 50
+        ref = -0.9
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "run.csv")
+            with open(path, "w", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["tick", "theta_deg", "u_l"])
+                for k, e in enumerate(es):
+                    w.writerow([k, e + ref, 0.3 if k >= 900 else 0.0])
+            trials = [{"target": 7.0, "arm_tick": 100, "e0": 7.0, "gyro0_dps": 0.5,
+                       "end_tick": 700, "end": "enter"},
+                      {"target": 8.0, "arm_tick": 900, "e0": 8.0, "gyro0_dps": 12.0,
+                       "end_tick": 1100, "end": "fault fall"}]
+            meta = {"summary": {"armed_tick": 100, "stop_tick": 1100, "final_fault": "fall",
+                                "trials": trials, "events": []},
+                    "applied": {"controller": {"theta_ref": ref, "max_duty": 0.3},
+                                "release": {"deg": None, "steps": [7.0, 8.0], "tol": 0.5,
+                                            "gyro_max_dps": 10.0}, "vbat": 11.1}}
+            with open(path[:-4] + "-meta.json", "w") as f:
+                json.dump(meta, f)
+            r1, r2 = analyse_trials(path)
+        self.assertEqual((r1["trial"], r1["target_deg"], r1["end"]), (1, 7.0, "enter"))
+        # the ramp scaled by 7/3: |e| <= 2 at 0.5 + (7-2)/14 s -> tick 172 (e = 1.96) = 0.86 s
+        self.assertEqual(r1["settle_s_band2"], 0.86)
+        self.assertEqual((r1["fell"], r1["valid_start"], r1["armed_to_end_s"]), (False, True, 3.0))
+        self.assertEqual(r1["sat_frac"], 0.0)
+        self.assertEqual((r2["trial"], r2["end"], r2["fell"]), (2, "fault fall", True))
+        self.assertFalse(r2["valid_start"])            # gyro0 12 dps > 10
+        self.assertIsNone(r2["settle_s_band2"])
+        self.assertEqual(r2["sat_frac"], 1.0)
+        self.assertEqual(r2["peak_same_deg"], 47.8)    # window ends at the stop tick
+        with tempfile.TemporaryDirectory() as d:     # a run without trials gives none
+            self.assertEqual(analyse_trials(write_run(d, ramp())), [])
 
 if __name__ == "__main__":
     unittest.main()

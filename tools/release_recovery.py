@@ -13,6 +13,10 @@ e = theta - theta_ref (theta_ref from the -meta.json). Time 0 = the arm tick.
   ss_mean/ss_sd       e over the last --tail s before the stop / end
   sat_frac            share of armed ticks with |u| at max_duty
 
+Release ladder (--release-steps): one block per trial, window = its arm tick
+to its end tick (Enter, fault, q or the run end); `trial`, `target_deg` and
+`end` are added, and `fell` is true only for the trial that ended in a fall.
+
 Usage: python3 tools/release_recovery.py <run>.csv [...] [--band 2] [--hold 1] [--tail 5]
 """
 import argparse
@@ -28,31 +32,59 @@ def settle_time(win, start_tick, band, need, rate):
     return None
 
 
-def analyse(path, band=2.0, hold=1.0, tail=5.0, rate=200.0):
+def load(path):
     with open(path[:-4] + "-meta.json") as f:
         meta = json.load(f)
+    with open(path) as f:
+        rows = [r for r in csv.DictReader(f) if r["theta_deg"]]
+    return meta, rows
+
+
+def analyse(path, band=2.0, hold=1.0, tail=5.0, rate=200.0):
+    """Single release start (the first arm to the stop / end)."""
+    meta, rows = load(path)
     s = meta["summary"]
-    ctrl = meta["applied"]["controller"]
-    ref = ctrl.get("theta_ref", 0.0) if isinstance(ctrl, dict) else 0.0
-    max_duty = ctrl.get("max_duty") if isinstance(ctrl, dict) else None
     armed = s.get("armed_tick")
     if armed is None:
         return {"run": path, "error": "never armed"}
     arm = next((e for e in s.get("events", []) if e.get("event") == "arm"), {})
     stop = s.get("stop_tick")
-    with open(path) as f:
-        rows = [r for r in csv.DictReader(f) if r["theta_deg"]]
     end = stop if stop is not None else int(rows[-1]["tick"]) + 1
+    rel = meta["applied"].get("release")
+    deg = rel.get("deg") if rel else None
+    return window(path, meta, rows, armed, end, arm.get("e"), arm.get("gyro_dps"), deg,
+                  s.get("final_fault") in ("fall", "gyro_sat"), band, hold, tail, rate)
+
+
+def analyse_trials(path, band=2.0, hold=1.0, tail=5.0, rate=200.0):
+    """One result per trial of a release ladder ([] if the run has no trials)."""
+    meta, rows = load(path)
+    s = meta["summary"]
+    out = []
+    last = int(rows[-1]["tick"]) + 1 if rows else 0
+    for i, t in enumerate(s.get("trials") or []):
+        end = t["end_tick"] if t.get("end_tick") is not None else (s.get("stop_tick") or last)
+        fell = str(t.get("end", "")).startswith("fault") and s.get("final_fault") in ("fall", "gyro_sat")
+        r = window(path, meta, rows, t["arm_tick"], end, t.get("e0"), t.get("gyro0_dps"),
+                   t.get("target"), fell, band, hold, tail, rate)
+        out.append({"trial": i + 1, "target_deg": t.get("target"), "end": t.get("end"), **r})
+    return out
+
+
+def window(path, meta, rows, armed, end, e0, g0, deg, fell, band, hold, tail, rate):
+    s = meta["summary"]
+    ctrl = meta["applied"]["controller"]
+    ref = ctrl.get("theta_ref", 0.0) if isinstance(ctrl, dict) else 0.0
+    max_duty = ctrl.get("max_duty") if isinstance(ctrl, dict) else None
     win = [(int(r["tick"]), float(r["theta_deg"]) - ref) for r in rows if armed <= int(r["tick"]) < end]
     if not win:
         return {"run": path, "error": "empty window"}
     us = [abs(float(r["u_l"])) for r in rows if armed <= int(r["tick"]) < end and r["u_l"]]
-    e0 = arm.get("e", win[0][1])
-    g0 = arm.get("gyro_dps")
+    e0 = win[0][1] if e0 is None else e0
     rel = meta["applied"].get("release")
     valid = None
-    if rel:
-        valid = (abs(e0 - rel["deg"]) <= rel["tol"] and g0 is not None
+    if rel and deg is not None:
+        valid = (abs(e0 - deg) <= rel["tol"] and g0 is not None
                  and abs(g0) <= rel["gyro_max_dps"])
     sgn = 1 if e0 >= 0 else -1
     need = int(round(hold * rate))
@@ -61,7 +93,7 @@ def analyse(path, band=2.0, hold=1.0, tail=5.0, rate=200.0):
         "run": path, "theta_ref": ref,
         "e0_deg": round(e0, 2), "gyro0_dps": None if g0 is None else round(g0, 1),
         "release": rel, "valid_start": valid,
-        "fell": s.get("final_fault") in ("fall", "gyro_sat"),
+        "fell": fell,
         "final_fault": s.get("final_fault"),
         "armed_to_end_s": round((end - armed) / rate, 2),
         "peak_same_deg": round(sgn * max(sgn * e for _, e in win), 2),
@@ -83,6 +115,8 @@ if __name__ == "__main__":
     p.add_argument("--tail", type=float, default=5.0)
     a = p.parse_args()
     for path in a.csv:
-        for k, v in analyse(path, a.band, a.hold, a.tail).items():
-            print(f"{k:18s} {v}")
-        print()
+        results = analyse_trials(path, a.band, a.hold, a.tail) or [analyse(path, a.band, a.hold, a.tail)]
+        for res in results:
+            for k, v in res.items():
+                print(f"{k:18s} {v}")
+            print()
