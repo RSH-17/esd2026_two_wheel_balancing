@@ -12,6 +12,12 @@ Search window: from `--skip` s after the arm tick to the stop (or the end).
   onset       last tick before the peak with |e| < 1 deg (the push start)
   push_deg    largest e (signed as the peak) within 0.5 s after the onset:
               the push size even when the run then fell
+  first_*     the FIRST excursion instead of the largest one (b9-3: a +1.18
+              deg push was followed by a -1.40 deg overshoot, which the peak
+              rule took for the push): first_onset = first tick with
+              |e| >= 1 deg, first_push_deg = e of largest |e| within 0.3 s
+              after it, first_settle_s_bandX = time from first_onset until
+              |e| <= X and stays for --hold s (X = --band and 0.5)
 
 Usage: python3 tools/push_recovery.py <run>.csv [--band 2] [--hold 1] [--skip 3]
 """
@@ -50,6 +56,22 @@ def analyse(path, band=2.0, hold=1.0, skip=3.0, min_push=3.0, tail=5.0, rate=200
     sgn = 1 if pk > 0 else -1
     push = max((sgn * e for tk, e in win if onset is not None and onset <= tk < onset + 0.5 * rate),
                default=None)
+    first = next((i for i, (tk, e) in enumerate(win) if abs(e) >= 1.0), None)
+    first_out = {}
+    if first is not None:
+        f_tick = win[first][0]
+        near = [x for x in win[first:] if x[0] < f_tick + 0.3 * rate]
+        f_push = max(near, key=lambda x: abs(x[1]))[1]
+        first_out = {"first_onset_s_after_arm": round((f_tick - armed) / rate, 2),
+                     "first_push_deg": round(f_push, 2)}
+        rest = win[first:]
+        for b in (band, 0.5):
+            st_s = None
+            for i, (tk, e) in enumerate(rest):
+                if abs(e) <= b and len(rest) - i >= need and all(abs(v) <= b for _, v in rest[i:i + need]):
+                    st_s = round((tk - f_tick) / rate, 3)
+                    break
+            first_out[f"first_settle_s_band{b:g}"] = st_s
     return {
         "run": path, "theta_ref": ref, "armed_s": round(armed / rate, 2),
         "peak_deg": round(pk, 2), "peak_s_after_arm": round((pk_tick - armed) / rate, 2),
@@ -62,6 +84,7 @@ def analyse(path, band=2.0, hold=1.0, skip=3.0, min_push=3.0, tail=5.0, rate=200
         "onset_s_after_arm": None if onset is None else round((onset - armed) / rate, 2),
         "push_deg": None if push is None else round(sgn * push, 2),
         "onset_to_stop_s": None if onset is None or stop is None else round((stop - onset) / rate, 2),
+        **first_out,
         "vbat": meta["applied"].get("vbat"),
     }
 
