@@ -433,7 +433,7 @@ def main(argv=None):
     from src.common.runtime import LogThread
     from src.sensing import imu_monitor as im
     from src.sensing.imu_calib import load_calib
-    from src.sensing.mpu6050_raw import I2C_BUS
+    from src.sensing.mpu6050_raw import I2C_BUS, Mpu6050Device
 
     schedule = build_schedule(a.mode)
     meta = {"name": a.name, "mode": a.mode, "switch": a.switch, "start": now_str(),
@@ -455,7 +455,7 @@ def main(argv=None):
     runner = None
     with SMBus(I2C_BUS) as bus:
         calib = load_calib()
-        monitor = im.ImuMonitor(im.Mpu6050Device(bus))
+        monitor = im.ImuMonitor(Mpu6050Device(bus))
         monitor.start(time.monotonic())
         imu = ImuStep(monitor, calib)
         log.start()

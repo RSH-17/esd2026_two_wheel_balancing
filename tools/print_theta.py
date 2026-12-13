@@ -31,7 +31,7 @@ def main() -> int:
     filt = ComplementaryFilter(calib.tau_s)
     period = 1.0 / a.rate
     with SMBus(mpu.I2C_BUS) as bus:
-        mon = im.ImuMonitor(im.Mpu6050Device(bus))
+        mon = im.ImuMonitor(mpu.Mpu6050Device(bus))
         t0 = time.monotonic()
         mon.start(t0)
         print(f"tau_s {calib.tau_s}  theta0_deg {calib.theta0_deg}  (waiting for the IMU to settle)")
