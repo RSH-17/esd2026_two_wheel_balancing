@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Print the tilt angle from the IMU (no motors). Ctrl-C to stop.
+
+Uses the same path as the control loop: ImuMonitor (health checks and settle),
+imu_calib (the only raw -> angle conversion) and ComplementaryFilter.
+
+Usage: python3 tools/print_theta.py [--rate 200] [--every 0.1]
+"""
+import argparse
+import sys
+import time
+
+sys.path.insert(0, ".")
+from smbus2 import SMBus  # noqa: E402
+
+from src.control.complementary import ComplementaryFilter  # noqa: E402
+from src.sensing import imu_monitor as im  # noqa: E402
+from src.sensing import mpu6050_raw as mpu  # noqa: E402
+from src.sensing.imu_calib import accel_theta_deg, gyro_theta_rate_dps, load_calib  # noqa: E402
+
+
+def main() -> int:
+    p = argparse.ArgumentParser()
+    p.add_argument("--rate", type=float, default=200.0, help="IMU read rate [Hz]")
+    p.add_argument("--every", type=float, default=0.1, help="print interval [s]")
+    a = p.parse_args()
+
+    calib = load_calib()
+    filt = ComplementaryFilter(calib.tau_s)
+    period = 1.0 / a.rate
+    with SMBus(mpu.I2C_BUS) as bus:
+        mon = im.ImuMonitor(im.Mpu6050Device(bus))
+        t0 = time.monotonic()
+        mon.start(t0)
+        print(f"tau_s {calib.tau_s}  theta0_deg {calib.theta0_deg}  (waiting for the IMU to settle)")
+        next_t, next_print, t_prev = t0, t0, None
+        try:
+            while True:
+                now = time.monotonic()
+                r = mon.update(now)
+                if r.raw is not None and r.fault == "":
+                    theta_acc = accel_theta_deg(r.raw.ax, r.raw.az, calib)
+                    rate = gyro_theta_rate_dps(r.raw.gy, calib)
+                    theta = filt.update(theta_acc, rate, 0.0 if t_prev is None else now - t_prev)
+                    t_prev = now
+                    if now >= next_print:
+                        tag = "" if r.valid else "  (not settled)"
+                        print(f"{now - t0:7.2f} s  theta {theta:+7.2f} deg  acc {theta_acc:+7.2f}"
+                              f"  rate {rate:+7.1f} dps{tag}", flush=True)
+                        next_print += a.every
+                else:
+                    filt.reset()
+                    t_prev = None
+                    print(f"{now - t0:7.2f} s  IMU fault: {r.fault or 'no reading'}", flush=True)
+                    if mon.faulted:
+                        mon.start(time.monotonic())
+                next_t += period
+                time.sleep(max(0.0, next_t - time.monotonic()))
+        except KeyboardInterrupt:
+            print("\nstopped. fault counts:", mon.counts)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
