@@ -9,6 +9,9 @@ Search window: from `--skip` s after the arm tick to the stop (or the end).
   settle_s    time from the peak until |e| <= --band deg and stays there for
               --hold s (None if it never does before the stop / end)
   ss_mean/ss_sd  e over the last --tail s before the stop / end (steady state)
+  onset       last tick before the peak with |e| < 1 deg (the push start)
+  push_deg    largest e (signed as the peak) within 0.5 s after the onset:
+              the push size even when the run then fell
 
 Usage: python3 tools/push_recovery.py <run>.csv [--band 2] [--hold 1] [--skip 3]
 """
@@ -42,6 +45,11 @@ def analyse(path, band=2.0, hold=1.0, skip=3.0, min_push=3.0, tail=5.0, rate=200
             settle = round((tk - pk_tick) / rate, 3)
             break
     tail_e = [e for tk, e in win if tk >= end - tail * rate]
+    before = [tk for tk, e in win if tk <= pk_tick and abs(e) < 1.0]
+    onset = before[-1] if before else None
+    sgn = 1 if pk > 0 else -1
+    push = max((sgn * e for tk, e in win if onset is not None and onset <= tk < onset + 0.5 * rate),
+               default=None)
     return {
         "run": path, "theta_ref": ref, "armed_s": round(armed / rate, 2),
         "peak_deg": round(pk, 2), "peak_s_after_arm": round((pk_tick - armed) / rate, 2),
@@ -51,6 +59,9 @@ def analyse(path, band=2.0, hold=1.0, skip=3.0, min_push=3.0, tail=5.0, rate=200
         f"settle_s_band{band:g}_hold{hold:g}": settle,
         "ss_mean_deg": round(st.mean(tail_e), 3) if tail_e else None,
         "ss_sd_deg": round(st.pstdev(tail_e), 3) if tail_e else None,
+        "onset_s_after_arm": None if onset is None else round((onset - armed) / rate, 2),
+        "push_deg": None if push is None else round(sgn * push, 2),
+        "onset_to_stop_s": None if onset is None or stop is None else round((stop - onset) / rate, 2),
         "vbat": meta["applied"].get("vbat"),
     }
 
