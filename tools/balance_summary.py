@@ -26,7 +26,7 @@ def summarise(csv_path: str) -> dict:
     meta = json.load(open(csv_path[:-4] + "-meta.json"))
     s = meta["summary"]
     max_duty = meta["applied"]["controller"]["max_duty"]
-    ref = meta["applied"]["controller"].get("theta_ref", 0.0)  # absent before 2026-12-13 10:45
+    ref = meta["applied"]["controller"].get("theta_ref", 0.0)  # absent in runs before 5ff3f4f
     armed, stop = s.get("armed_tick"), None
     for e in s.get("events", []):
         if e["event"].startswith("estop"):
