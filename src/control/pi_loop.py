@@ -56,9 +56,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-from hw.limits import FALL_ANGLE_DEG, MOTOR_MAX_DUTY
+from hw.limits import (ARM_MAX_DEG, BAL_MAX_DUTY, FALL_ANGLE_DEG, MOTOR_MAX_DUTY, REF_SHIFT_MAX_DEG,
+                       RELEASE_ARM_MAX_DEG, RELEASE_GYRO_MAX_DPS, VBAT_MIN)
 from src.control.balance_core import (ARMED, DISARMED, FAULT, BalanceCore, PDController,
-                                       REF_SHIFT_MAX_DEG, zero_controller)
+                                       zero_controller)
 from src.control.drive import (HEARTBEAT_ENV, MOTOR_SIGN, PWM_FREQ_HZ, LgpioDrive, NullDrive,
                                exit_on_sigterm, heartbeat_fd_from_env)
 from src.control.tilt_guide import DEFAULT_PLAN, DEFAULT_TOL_DEG, TiltGuide, parse_plan
@@ -75,13 +76,7 @@ ROW_FIELDS = [
     "event", "probe", "seg", "u_i", "v_hat", "theta_ref_eff",
 ]
 
-ARM_MAX_DEG = 5.0      # lgpio: arm only near upright
 POST_STOP_S = 1.0      # lgpio: keep logging (and probing) this long after a stop
-BAL_MAX_DUTY = 0.30    # default per-run output limit (assumption, 2026-12-13 plan)
-RELEASE_ARM_MAX_DEG = 30.0  # release start only: |theta| at arm (10 -> 30: the student at 2026-12-14 05:25, B16); upright arm stays 5
-RELEASE_GYRO_MAX_DPS = 10.0  # release start: the hand must be still at arm (assumption, B12 14:28)
-VBAT_MIN = 9.9         # pack low-voltage cut-off (assumption, 3.3 V per cell)
-assert BAL_MAX_DUTY <= MOTOR_MAX_DUTY
 
 CONFIRM = [
     "the hand switch is within reach",
