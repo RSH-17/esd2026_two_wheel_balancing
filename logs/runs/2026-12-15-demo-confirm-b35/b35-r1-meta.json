@@ -1,0 +1,374 @@
+{
+  "started": "2026-12-15 08:29:34 KST",
+  "args": {
+    "out": "logs/runs/2026-12-15-demo-confirm-b35/b35-r1",
+    "duration": 500.0,
+    "rate": 200.0,
+    "calib": "src/sensing/imu_calib.json",
+    "arm": false,
+    "drive": "lgpio",
+    "switch": "on",
+    "setup": "hand-catch",
+    "kp": 0.1,
+    "kd": 0.0025,
+    "ki": 0.2,
+    "theta_ref": 0.05,
+    "i_max": 0.2,
+    "kv": 4.0,
+    "tau_m": 0.15,
+    "max_duty": 0.6,
+    "probe_pin": null,
+    "hold_mark": 20.0,
+    "tilt_plan": "none",
+    "tilt_tol": 3.0,
+    "release_deg": null,
+    "release_steps": "20,-20,20,-20,20,-20",
+    "release_tol": 0.5,
+    "pause_at": null,
+    "pause_ms": 100.0,
+    "inject_i2c_at": null,
+    "free_s": null,
+    "demo": false
+  },
+  "argv": [
+    "/home/ryu/esd2026_two_wheel_balancing/src/control/pi_loop.py",
+    "--drive",
+    "lgpio",
+    "--switch",
+    "on",
+    "--setup",
+    "hand-catch",
+    "--kp",
+    "0.1",
+    "--ki",
+    "0.2",
+    "--kd",
+    "0.0025",
+    "--kv",
+    "4.0",
+    "--tau-m",
+    "0.15",
+    "--i-max",
+    "0.2",
+    "--theta-ref",
+    "0.05",
+    "--tilt-plan",
+    "none",
+    "--max-duty",
+    "0.6",
+    "--duration",
+    "500",
+    "--release-steps=20,-20,20,-20,20,-20",
+    "--out",
+    "logs/runs/2026-12-15-demo-confirm-b35/b35-r1"
+  ],
+  "start": {
+    "confirm": [
+      {
+        "q": "the hand switch is within reach",
+        "a": "y",
+        "time": "2026-12-15 08:29:07 KST"
+      },
+      {
+        "q": "wire insulation and terminals were checked just now",
+        "a": "y",
+        "time": "2026-12-15 08:29:07 KST"
+      },
+      {
+        "q": "the floor is non-flammable and 2 m around the robot is clear",
+        "a": "y",
+        "time": "2026-12-15 08:29:07 KST"
+      },
+      {
+        "q": "someone will watch the robot for the whole run",
+        "a": "y",
+        "time": "2026-12-15 08:29:08 KST"
+      },
+      {
+        "q": "the robot is held as stated: hand-catch",
+        "a": "y",
+        "time": "2026-12-15 08:29:08 KST"
+      },
+      {
+        "q": "the motor switch is ON",
+        "a": "y",
+        "time": "2026-12-15 08:29:09 KST"
+      },
+      {
+        "q": "vbat_before",
+        "a": "12.12",
+        "time": "2026-12-15 08:29:34 KST"
+      }
+    ],
+    "vbat_before": 12.12,
+    "git": {
+      "sha": "363067c",
+      "dirty": false
+    }
+  },
+  "applied": {
+    "rate_hz": 200.0,
+    "drive": "LgpioDrive",
+    "controller": {
+      "law": "pid",
+      "kp": 0.1,
+      "ki": 0.2,
+      "kd": 0.0025,
+      "max_duty": 0.6,
+      "theta_ref": 0.05,
+      "i_dt_s": 0.005,
+      "kv": 4.0,
+      "tau_m": 0.15,
+      "i_max": 0.2,
+      "ref_shift_max_deg": 1.0
+    },
+    "motor_sign": [
+      -1,
+      -1
+    ],
+    "pwm_freq_hz": 1000,
+    "arm_max_deg": 5.0,
+    "free_s": null,
+    "release": {
+      "deg": null,
+      "steps": [
+        20.0,
+        -20.0,
+        20.0,
+        -20.0,
+        20.0,
+        -20.0
+      ],
+      "tol": 0.5,
+      "gyro_max_dps": 10.0,
+      "arm_max_deg": 31.5
+    },
+    "post_stop_s": 1.0,
+    "motor_max_duty": 0.8,
+    "fall_angle_deg": 40.0,
+    "imu_registers_readback": {
+      "0x6B": "0x00",
+      "0x19": "0x00",
+      "0x1A": "0x00",
+      "0x1B": "0x00",
+      "0x1C": "0x00"
+    },
+    "i2c_clock_hz": 100000,
+    "calib": {
+      "theta0_deg": 0.803,
+      "gy_bias_lsb": -20.27,
+      "gyro_lsb_per_dps": 131.0,
+      "ax_offset_lsb": 405.2,
+      "az_offset_lsb": -1215.6,
+      "ax_lsb_per_g": 16561.5,
+      "az_lsb_per_g": 16559.8,
+      "tau_s": 1.0,
+      "source": "2026-11-30, logs/experiments/: gy bias, accel offset/scale = 2026-11-30-imu-calib-bias-accel.md; gyro scale = nominal 131 kept after 2026-11-30-imu-gyro-vs-accel.md; theta0 = 2026-11-30-imu-theta0.md (relative to the frame face, may differ from the balance angle); tau = 2026-11-30-imu-filter-tau.md (PROVISIONAL, chosen without motors, measure again with motors on)"
+    },
+    "calib_note": "",
+    "settle": {
+      "min_s": 0.2,
+      "window": 100,
+      "gyro_pp_lsb": 200
+    },
+    "frozen_run": 3,
+    "reg_check_every": 20,
+    "python": "3.12.3",
+    "kernel": "6.8.0-1068-raspi",
+    "cpu_governor": "ondemand",
+    "vbat": 12.12,
+    "i2c_bus": 1
+  },
+  "summary": {
+    "ticks": 34293,
+    "rows_written": 34293,
+    "overruns": 2,
+    "dt_ms": {
+      "mean": 5.000003333459699,
+      "sd": 0.028401887166589812,
+      "p99": 5.068566,
+      "max": 6.861241
+    },
+    "work_us": {
+      "mean": 1964.9670994080425,
+      "sd": 140.47772896894685,
+      "p99": 2484.883,
+      "max": 5246.686
+    },
+    "step_us": {
+      "mean": 1953.937926428134,
+      "sd": 139.74327651468673,
+      "p99": 2472.09,
+      "max": 5231.353
+    },
+    "valid_ticks": 33099,
+    "theta_ticks": 33099,
+    "first_ready_tick": 1194,
+    "imu_fault_counts": {
+      "i2c": 0,
+      "all_zero": 1,
+      "frozen": 0,
+      "gyro_sat": 0,
+      "register": 0
+    },
+    "injected_i2c": 0,
+    "pauses": 0,
+    "armed_tick": 4192,
+    "fault_tick": null,
+    "arm_problems": [],
+    "final_state": "DISARMED",
+    "final_fault": "",
+    "stop_tick": 34092,
+    "aborted": null,
+    "events": [
+      {
+        "tick": 4192,
+        "event": "arm",
+        "theta": 20.168428170927037,
+        "e": 20.118428170927036,
+        "gyro_dps": -5.574580152671755
+      },
+      {
+        "tick": 7101,
+        "event": "trial_end",
+        "target": 20.0
+      },
+      {
+        "tick": 9077,
+        "event": "arm",
+        "theta": -19.61939226122435,
+        "e": -19.66939226122435,
+        "gyro_dps": 2.6544274809160306
+      },
+      {
+        "tick": 12338,
+        "event": "trial_end",
+        "target": -20.0
+      },
+      {
+        "tick": 13437,
+        "event": "arm_refused",
+        "why": [
+          "theta - theta_ref +20.61 deg is not within +20.00 +- 0.5"
+        ]
+      },
+      {
+        "tick": 13914,
+        "event": "arm",
+        "theta": 20.41721393767578,
+        "e": 20.36721393767578,
+        "gyro_dps": 0.7002290076335879
+      },
+      {
+        "tick": 17645,
+        "event": "trial_end",
+        "target": 20.0
+      },
+      {
+        "tick": 19439,
+        "event": "arm",
+        "theta": -19.933625999892147,
+        "e": -19.983625999892148,
+        "gyro_dps": -0.5516793893129771
+      },
+      {
+        "tick": 22948,
+        "event": "trial_end",
+        "target": -20.0
+      },
+      {
+        "tick": 25198,
+        "event": "arm",
+        "theta": 20.15016252729002,
+        "e": 20.10016252729002,
+        "gyro_dps": 4.402519083969466
+      },
+      {
+        "tick": 27660,
+        "event": "trial_end",
+        "target": 20.0
+      },
+      {
+        "tick": 30032,
+        "event": "arm_refused",
+        "why": [
+          "theta - theta_ref -19.48 deg is not within -20.00 +- 0.5"
+        ]
+      },
+      {
+        "tick": 30756,
+        "event": "arm",
+        "theta": -19.8448414831446,
+        "e": -19.8948414831446,
+        "gyro_dps": -0.8341221374045801
+      },
+      {
+        "tick": 34092,
+        "event": "trial_end",
+        "target": -20.0
+      },
+      {
+        "tick": 34092,
+        "event": "estop (release steps done)"
+      }
+    ],
+    "imu_fault_tick": null,
+    "imu_fault_after_stop": false,
+    "drive_writes": 29906,
+    "drive_clipped": 0,
+    "pd_clipped": 182,
+    "tilt_guide": null,
+    "trials": [
+      {
+        "target": 20.0,
+        "arm_tick": 4192,
+        "e0": 20.118428170927036,
+        "gyro0_dps": -5.574580152671755,
+        "end_tick": 7101,
+        "end": "enter"
+      },
+      {
+        "target": -20.0,
+        "arm_tick": 9077,
+        "e0": -19.66939226122435,
+        "gyro0_dps": 2.6544274809160306,
+        "end_tick": 12338,
+        "end": "enter"
+      },
+      {
+        "target": 20.0,
+        "arm_tick": 13914,
+        "e0": 20.36721393767578,
+        "gyro0_dps": 0.7002290076335879,
+        "end_tick": 17645,
+        "end": "enter"
+      },
+      {
+        "target": -20.0,
+        "arm_tick": 19439,
+        "e0": -19.983625999892148,
+        "gyro0_dps": -0.5516793893129771,
+        "end_tick": 22948,
+        "end": "enter"
+      },
+      {
+        "target": 20.0,
+        "arm_tick": 25198,
+        "e0": 20.10016252729002,
+        "gyro0_dps": 4.402519083969466,
+        "end_tick": 27660,
+        "end": "enter"
+      },
+      {
+        "target": -20.0,
+        "arm_tick": 30756,
+        "e0": -19.8948414831446,
+        "gyro0_dps": -0.8341221374045801,
+        "end_tick": 34092,
+        "end": "enter"
+      }
+    ],
+    "free_end_tick": null,
+    "probe": null
+  }
+}
