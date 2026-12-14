@@ -10,7 +10,7 @@ The values below are placeholders. Measure your own rig and replace them.
 # Servo / motor command limits (fill in from your rig, with the source of each number)
 SERVO_MIN_DEG = -10.0   # e.g. measured linkage clearance minus margin
 SERVO_MAX_DEG = 10.0
-MOTOR_MAX_DUTY = 0.6    # fraction of full PWM duty for first runs; raise only after an approved plan
+MOTOR_MAX_DUTY = 0.7    # 0.6 -> 0.7: the student at 2026-12-14 15:16 (B25, backward -22.5 / -25 deg releases fell at 0.6); raise only after an approved plan
 
 # Fall cut-off: output goes to 0 beyond this tilt (AGENTS.md section 8-B)
 FALL_ANGLE_DEG = 40.0  # 35 -> 40: AGENTS.md r7, the student at 2026-12-14 05:25 (lying angles +60 / -74 deg)
