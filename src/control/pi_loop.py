@@ -18,7 +18,11 @@
     limit. A display thread prints a banner at each step and refreshes
     theta / target / in-band time left every 0.2 s;
     the segment is logged in column `seg`. Not completing the plan, or no fall
-    cut-off after it, fails the run.
+    cut-off after it, fails the run;
+  - --free-s S (upright start, no release, --tilt-plan none): S seconds after
+    arming the output goes to 0, then estop, and the run ends (fixed length);
+  - --demo skips the start-condition questions and the battery entry (the
+    operator checks them; meta start.confirm = "skipped (demo)", vbat null).
 Disk writes happen in the log thread reused from loop_bench.
 
 Outputs: <out>.csv (one row per tick) and <out>-meta.json (applied settings).
@@ -152,6 +156,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pause-at", type=float, default=None, help="seconds")
     p.add_argument("--pause-ms", type=float, default=100.0)
     p.add_argument("--inject-i2c-at", type=float, default=None, help="seconds")
+    p.add_argument("--free-s", type=float, default=None,
+                   help="lgpio upright start: end the run this many seconds after arming")
+    p.add_argument("--demo", action="store_true",
+                   help="lgpio: skip the start-condition questions and the battery entry (demo only)")
     return p
 
 
@@ -173,6 +181,15 @@ def check_args(a) -> list[str]:
                 p.append(str(e))
     elif a.probe_pin is not None or a.switch is not None:
         p.append("--probe-pin and --switch are for --drive lgpio")
+    if a.demo and a.drive != "lgpio":
+        p.append("--demo is for --drive lgpio")
+    if a.free_s is not None:
+        if a.drive != "lgpio":
+            p.append("--free-s is for --drive lgpio")
+        elif not (0 < a.free_s < a.duration):
+            p.append("--free-s must be > 0 and below --duration")
+        elif a.tilt_plan != "none" or a.release_deg is not None or a.release_steps is not None:
+            p.append("--free-s is for an upright start: --tilt-plan none and no release")
     if a.kp is None and a.kd:
         p.append("--kd needs --kp")
     if a.kp is None and a.ki:
@@ -312,6 +329,8 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
     dts, works, steps = [], [], []
     ticks = overruns = valid = thetas = pauses = 0
     first_ready = armed_tick = fault_tick = stop_tick = None
+    free_ticks = None if a.free_s is None else int(round(a.free_s * a.rate))
+    free_end_tick = None
     last_gyro = None  # gyro_dps of the last tick, for the release check at arm
     imu_fault_tick = None  # first tick whose reading latched an IMU fault
     arm_problems: list[str] = []
@@ -431,6 +450,13 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                     event = event or "next"
                     events.append({"tick": tick, "event": "next", "to": guide.label})
                 shown["theta"], shown["on"] = s.theta_deg, True
+            if (free_ticks is not None and armed_tick is not None and stop_tick is None
+                    and tick - armed_tick >= free_ticks and core.end_trial()):
+                free_end_tick = tick
+                event = event or "free_end"
+                events.append({"tick": tick, "event": "free_end", "after_arm_s": a.free_s})
+                print(f"\nFREE END  {a.free_s:g} s after arm: output 0.", flush=True)
+                stop_now(tick, "free time done")
             step_us = (time.monotonic_ns() - t_start) / 1e3
             if first_ready is None and monitor.ready:
                 first_ready = tick
@@ -530,6 +556,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
         "pd_clipped": pd.clipped if pd else None,
         "tilt_guide": guide.summary() if guide else None,
         "trials": trials if release else None,
+        "free_end_tick": free_end_tick,
         "probe": None if probe_h is None else {
             "pin": a.probe_pin, "high_ticks_while_armed": probe_hi_armed,
             "ticks_after_stop": probe_n_after, "high_ticks_after_stop": probe_hi_after},
@@ -545,6 +572,7 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
             if pd else "zero",
             "motor_sign": MOTOR_SIGN if real else None, "pwm_freq_hz": PWM_FREQ_HZ if real else None,
             "arm_max_deg": ARM_MAX_DEG if real else None,
+            "free_s": a.free_s,
             "release": {"deg": targets[0] if len(targets) == 1 else None,
                         "steps": targets, "tol": a.release_tol,
                         "gyro_max_dps": RELEASE_GYRO_MAX_DPS,
@@ -597,6 +625,9 @@ def run(a, device, applied_extra=None, lg=None, lines=None, start_info=None) -> 
                             f"got {core.state} {core.fault!r} at {fault_tick}")
     if real and core.state == FAULT and stop_tick is None:
         problems.append("FAULT without estop")
+    if (free_ticks is not None and armed_tick is not None and aborted is None
+            and not core.fault and free_end_tick is None):
+        problems.append(f"--free-s {a.free_s:g} did not end the run")
     if guide is not None and aborted is None and armed_tick is not None:
         if not guide.started:
             problems.append("tilt plan never started (no second Enter)")
@@ -681,6 +712,16 @@ def start_conditions(a, read=input):
     return {"confirm": answers, "vbat_before": vbat, "git": git_state()}
 
 
+def start_info(a, read=input):
+    """--demo skips the questions and the battery entry; otherwise start_conditions()."""
+    if not a.demo:
+        return start_conditions(a, read)
+    print("DEMO  start-condition questions and battery entry skipped (--demo): check them yourself.")
+    print(f"  kp {a.kp}  ki {a.ki}  kd {a.kd}  theta_ref {a.theta_ref:+.2f} deg  max_duty {a.max_duty}"
+          f"  kv {a.kv}  free_s {a.free_s}")
+    return {"confirm": "skipped (demo)", "vbat_before": None, "git": git_state()}
+
+
 class LineReader(threading.Thread):
     """Puts every typed line into a queue. Daemon: never blocks exit."""
 
@@ -709,7 +750,7 @@ def main(argv=None) -> int:
         return 1
     ensure_supervised(a, argv)
     exit_on_sigterm()
-    info = start_conditions(a)
+    info = start_info(a)
     if info is None:
         return 1
     import lgpio
