@@ -20,8 +20,12 @@ The applied kp / kd / ki / kv / theta_ref / max_duty / vbat come from the meta.
              raw values (same condition, should be rare) and with A scaled
              by 0.9 / 0.8 / 0.7 / 0.6 (positive controls)
 --static F.. gyro noise of raw IMU logs with a gy column (LSB, 131 LSB/dps)
+--trend      also per trial: 2.5 s windows from 4.5 s after arm to 1 s before the
+             trial end (the hand catch left out), theta sd / below-4 Hz RMS
+             (0.2-4 Hz) / 4-9 Hz RMS per window and their least-squares slopes
+             [deg per 10 s] (B22 amendment 2-1, exploratory only)
 
-Usage: python3 tools/jitter.py <csv>... [--pool] [--rule 0.8] [--static <csv>...]
+Usage: python3 tools/jitter.py <csv>... [--trend] [--pool] [--rule 0.8] [--static <csv>...]
 """
 
 import argparse
@@ -60,7 +64,35 @@ def trial_metrics(th, u, g, ui, ref, kp, max_duty):
     return x.std(), band, zc, peak, d_corr, d_sd
 
 
-def run(csv_path):
+TW, T0, TEND = 500, 900, 200  # trend: 2.5 s windows from 4.5 s, stop 1 s before the end
+
+
+def band_rms(x, lo, hi):
+    f = np.fft.rfftfreq(len(x), 1.0 / RATE)
+    p = np.abs(np.fft.rfft(x - x.mean())) ** 2 / len(x) ** 2 * 2
+    return math.sqrt(p[(f >= lo) & (f <= hi)].sum())
+
+
+def trend(tk, th, st, t):
+    rows = []
+    for s0 in range(t["arm_tick"] + T0, t["end_tick"] - TEND - TW + 1, TW):
+        s = (tk >= s0) & (tk < s0 + TW)
+        x = th[s]
+        if s.sum() != TW or np.isnan(x).any() or not np.all(st[s] == "ARMED"):
+            continue
+        rows.append(((s0 - t["arm_tick"]) / RATE, x.std(), band_rms(x, 0.2, 4.0), band_rms(x, 4.0, 9.0)))
+    if len(rows) < 3:
+        print("    trend: fewer than 3 windows")
+        return
+    r = np.array(rows)
+    print("    trend t[s]: " + "  ".join(f"{v[0]:.1f}:{v[1]:.3f}/{v[2]:.3f}/{v[3]:.3f}" for v in r)
+          + "   (sd / <4 Hz / 4-9 Hz)")
+    sl = [np.polyfit(r[:, 0], r[:, j], 1)[0] * 10 for j in (1, 2, 3)]
+    print(f"    trend slope per 10 s: sd {sl[0]:+.3f}  <4 Hz {sl[1]:+.3f}  4-9 Hz {sl[2]:+.3f}  "
+          f"(n windows {len(r)})")
+
+
+def run(csv_path, do_trend=False):
     base = csv_path[:-4] if csv_path.endswith(".csv") else csv_path
     meta = json.load(open(base + "-meta.json"))
     c = meta["applied"]["controller"]
@@ -87,6 +119,8 @@ def run(csv_path):
         print(f"  trial {i}: th_sd {sd:.3f}  band {band:.3f}  u_zc {zc:5.1f}/s  peak {peak:.2f} Hz  "
               f"d_corr {dc:+.2f}  d_sd {dsd:.4f}")
         out.append((sd, band, zc))
+        if do_trend:
+            trend(tk, col["theta_deg"], st, t)
     return out
 
 
@@ -110,10 +144,11 @@ def main():
     ap.add_argument("--pool", action="store_true")
     ap.add_argument("--rule", type=float)
     ap.add_argument("--static", nargs="*", default=[])
+    ap.add_argument("--trend", action="store_true")
     a = ap.parse_args()
     allv = []
     for p in a.csv:
-        allv += run(p)
+        allv += run(p, a.trend)
     if a.pool and allv:
         v = np.array(allv)
         names = ("th_sd", "band", "u_zc")
