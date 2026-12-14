@@ -23,5 +23,11 @@
 
 | 런 | 시각 | 로그 | `check_log.py` | 학생 관찰 |
 |---|---|---|---|---|
+| `b28-1` | 18:27:22– (sweep 18:31:14–) | `logs/runs/2026-12-14-balance-sweep-b28/b28-1*` (`1068d5d`) | `VOID  logs/runs/2026-12-14-balance-sweep-b28/b28-1.csv: n=56307 duration=281.526s expected=56306 mean_rate=200.00Hz max_gap=7.6ms tick=yes` / `- largest gap 7.6 ms after row 1348 (limit 7.5 ms)` | **무효** (check_log). 「theta +0.00~+1.00 사이 각도가 평형 각도 근처이고, 그 중에 0.5~0.9 정도가 가장 균형을 잘 유지했어」 (류시현 18:33) |
+| `b28-2` | 18:43:48– (sweep 18:43:50–) | `logs/runs/2026-12-14-balance-sweep-b28/b28-2*` | `VOID  logs/runs/2026-12-14-balance-sweep-b28/b28-2.csv: n=10482 duration=52.401s expected=10481 mean_rate=200.02Hz max_gap=7.6ms tick=yes` / `- largest gap 7.6 ms after row 1368 (limit 7.5 ms)` | **무효** — 「각도 측정을 위해 임의로 실행한 기록」 (류시현 18:48). 분석 안 함 |
 
 ## 3. 결과
+
+- **측정 방법 변경 (판정 안 함)**: 류시현 18:37 「왕복은 어려운 부분이 많아서, 관찰을 통해 가장 평형에 가까운 지점을 찾은 거야」 — 사전등재 지표 (극값 중간) 로 판정하지 않음. 관찰값 +0.5 ~ +0.9° 를 B29 의 θ_ref +0.7 근거로 씀
+- 참고 (무효 로그, 인용 안 함): b28-1 sweep 구간 θ 중앙값 +0.56°, 극값 중간 +0.08° (sd 1.8 – 2.3°)
+- 두 로그 모두 시작 뒤 약 6.7 s 에 7.6 ms 간격 1 회 — 기록 도구 쪽 원인 가능성 (가설, 조사 안 함)

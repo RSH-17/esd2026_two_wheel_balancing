@@ -1,0 +1,41 @@
+{
+ "started": "2026-12-14 18:43:48 KST",
+ "argv": [
+  "/home/ryu/esd2026_two_wheel_balancing/tools/sweep_log.py",
+  "--out",
+  "logs/runs/2026-12-14-balance-sweep-b28/b28-2"
+ ],
+ "git": {
+  "sha": "1c67c91",
+  "dirty": false
+ },
+ "calib_path": "src/sensing/imu_calib.json",
+ "calib": {
+  "theta0_deg": 0.803,
+  "gy_bias_lsb": -20.27,
+  "gyro_lsb_per_dps": 131.0,
+  "ax_offset_lsb": 405.2,
+  "az_offset_lsb": -1215.6,
+  "ax_lsb_per_g": 16561.5,
+  "az_lsb_per_g": 16559.8,
+  "tau_s": 1.0,
+  "source": "2026-11-30, logs/experiments/: gy bias, accel offset/scale = 2026-11-30-imu-calib-bias-accel.md; gyro scale = nominal 131 kept after 2026-11-30-imu-gyro-vs-accel.md; theta0 = 2026-11-30-imu-theta0.md (relative to the frame face, may differ from the balance angle); tau = 2026-11-30-imu-filter-tau.md (PROVISIONAL, chosen without motors, measure again with motors on)"
+ },
+ "rate_hz": 200.0,
+ "sweep_s": 50.0,
+ "motor_pins": "not touched",
+ "sweep_start": "2026-12-14 18:43:50 KST",
+ "imu_fault_counts": {
+  "i2c": 0,
+  "all_zero": 0,
+  "frozen": 0,
+  "gyro_sat": 0,
+  "register": 0
+ },
+ "ended": "2026-12-14 18:44:40 KST",
+ "aborted": false,
+ "rows": 10482,
+ "sweep_rows": 10001,
+ "invalid_rows": 139,
+ "sweep_invalid_rows": 0
+}
