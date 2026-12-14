@@ -37,7 +37,7 @@
 | IMU | MPU-6050 (I2C 100 kHz, Pi 물리 핀 1 · 3 · 5 · 6) | `docs/meeting-notes/2026-11-30-0153-pi-only-software-pwm.md` |
 | 모터 | JGB37-520 기어드 DC 모터 2 개 (12 V · 200 RPM), 바퀴 지름 65 mm · 폭 26 mm | `AGENTS.md` §0, 바퀴는 류시현 제공 (13:12) |
 | 모터 드라이버 | MDD3A (연속 3 A, 5 s 미만 5 A), M1 = GPIO12 · 13, M2 = GPIO18 · 19 | 같은 회의록 · `handoff.md` |
-| 전원 | 18650 리튬 이온 셀 3 개 (직렬 3S — 런 기록 전압 11.4 – 12.3 V 에서 추정, 류시현 13:14 셀 수 제공) · 용량 `[학생 기입]`, 손 닿는 곳의 전원 차단 스위치 | `docs/meeting-notes/2026-12-11-0346-power-switch-and-fuse-exception.md` |
+| 전원 | 18650 리튬 이온 셀 3 개 직렬 (3S, 류시현 13:14 · 13:15 제공) · 용량 `[학생 기입]`, 손 닿는 곳의 전원 차단 스위치 | `docs/meeting-notes/2026-12-11-0346-power-switch-and-fuse-exception.md` |
 
 - 처음에는 Arduino Uno 가 PWM 을 맡는 구성을 검토했으나, Pi 단독 제어로 바꿈 (류시현 · 2026-11-30 02:09). PWM 은 `lgpio` 로 네 핀을
   1 kHz 로 내보냄 (류시현 · 02:24 결정)
