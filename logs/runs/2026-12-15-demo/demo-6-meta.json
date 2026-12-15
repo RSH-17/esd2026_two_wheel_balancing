@@ -1,0 +1,204 @@
+{
+  "started": "2026-12-15 13:33:10 KST",
+  "args": {
+    "out": "logs/runs/2026-12-15-demo/demo-6",
+    "duration": 150.0,
+    "rate": 200.0,
+    "calib": "src/sensing/imu_calib.json",
+    "arm": false,
+    "drive": "lgpio",
+    "switch": "on",
+    "setup": "hand-catch",
+    "kp": 0.1,
+    "kd": 0.0025,
+    "ki": 0.2,
+    "theta_ref": 0.08,
+    "i_max": 0.2,
+    "kv": 4.0,
+    "tau_m": 0.15,
+    "max_duty": 0.6,
+    "probe_pin": null,
+    "hold_mark": 20.0,
+    "tilt_plan": "none",
+    "tilt_tol": 3.0,
+    "release_deg": null,
+    "release_steps": null,
+    "release_tol": 0.5,
+    "pause_at": null,
+    "pause_ms": 100.0,
+    "inject_i2c_at": null,
+    "free_s": null,
+    "demo": true
+  },
+  "argv": [
+    "/home/ryu/esd2026_two_wheel_balancing/src/control/pi_loop.py",
+    "--drive",
+    "lgpio",
+    "--switch",
+    "on",
+    "--setup",
+    "hand-catch",
+    "--kp",
+    "0.1",
+    "--ki",
+    "0.2",
+    "--kd",
+    "0.0025",
+    "--kv",
+    "4.0",
+    "--tau-m",
+    "0.15",
+    "--i-max",
+    "0.2",
+    "--theta-ref",
+    "0.08",
+    "--tilt-plan",
+    "none",
+    "--max-duty",
+    "0.6",
+    "--duration",
+    "150",
+    "--demo",
+    "--out",
+    "logs/runs/2026-12-15-demo/demo-6"
+  ],
+  "start": {
+    "confirm": "skipped (demo)",
+    "vbat_before": null,
+    "git": {
+      "sha": "b43a440",
+      "dirty": true
+    }
+  },
+  "applied": {
+    "rate_hz": 200.0,
+    "drive": "LgpioDrive",
+    "controller": {
+      "law": "pid",
+      "kp": 0.1,
+      "ki": 0.2,
+      "kd": 0.0025,
+      "max_duty": 0.6,
+      "theta_ref": 0.08,
+      "i_dt_s": 0.005,
+      "kv": 4.0,
+      "tau_m": 0.15,
+      "i_max": 0.2,
+      "ref_shift_max_deg": 1.0
+    },
+    "motor_sign": [
+      -1,
+      -1
+    ],
+    "pwm_freq_hz": 1000,
+    "arm_max_deg": 5.0,
+    "free_s": null,
+    "release": null,
+    "post_stop_s": 1.0,
+    "motor_max_duty": 0.8,
+    "fall_angle_deg": 40.0,
+    "imu_registers_readback": {
+      "0x6B": "0x00",
+      "0x19": "0x00",
+      "0x1A": "0x00",
+      "0x1B": "0x00",
+      "0x1C": "0x00"
+    },
+    "i2c_clock_hz": 100000,
+    "calib": {
+      "theta0_deg": 0.803,
+      "gy_bias_lsb": -20.27,
+      "gyro_lsb_per_dps": 131.0,
+      "ax_offset_lsb": 405.2,
+      "az_offset_lsb": -1215.6,
+      "ax_lsb_per_g": 16561.5,
+      "az_lsb_per_g": 16559.8,
+      "tau_s": 1.0,
+      "source": "2026-11-30, logs/experiments/: gy bias, accel offset/scale = 2026-11-30-imu-calib-bias-accel.md; gyro scale = nominal 131 kept after 2026-11-30-imu-gyro-vs-accel.md; theta0 = 2026-11-30-imu-theta0.md (relative to the frame face, may differ from the balance angle); tau = 2026-11-30-imu-filter-tau.md (PROVISIONAL, chosen without motors, measure again with motors on)"
+    },
+    "calib_note": "",
+    "settle": {
+      "min_s": 0.2,
+      "window": 100,
+      "gyro_pp_lsb": 200
+    },
+    "frozen_run": 3,
+    "reg_check_every": 20,
+    "python": "3.12.3",
+    "kernel": "6.8.0-1068-raspi",
+    "cpu_governor": "ondemand",
+    "vbat": null,
+    "i2c_bus": 1
+  },
+  "summary": {
+    "ticks": 7331,
+    "rows_written": 7331,
+    "overruns": 0,
+    "dt_ms": {
+      "mean": 5.000014921828104,
+      "sd": 0.012972421914286695,
+      "p99": 5.044788,
+      "max": 5.121228
+    },
+    "work_us": {
+      "mean": 1916.5977726094666,
+      "sd": 121.75570843886764,
+      "p99": 2438.952,
+      "max": 2760.532
+    },
+    "step_us": {
+      "mean": 1905.7543381530486,
+      "sd": 120.84670992080966,
+      "p99": 2428.025,
+      "max": 2747.94
+    },
+    "valid_ticks": 4903,
+    "theta_ticks": 4903,
+    "first_ready_tick": 2428,
+    "imu_fault_counts": {
+      "i2c": 0,
+      "all_zero": 0,
+      "frozen": 0,
+      "gyro_sat": 0,
+      "register": 0
+    },
+    "injected_i2c": 0,
+    "pauses": 0,
+    "armed_tick": 3556,
+    "fault_tick": 7130,
+    "arm_problems": [],
+    "final_state": "FAULT",
+    "final_fault": "abort",
+    "stop_tick": 7130,
+    "aborted": "q typed",
+    "events": [
+      {
+        "tick": 2906,
+        "event": "arm_refused",
+        "why": [
+          "tilt -5.426229319849549 deg is not within 5.0 deg"
+        ]
+      },
+      {
+        "tick": 3556,
+        "event": "arm",
+        "theta": -3.1447455701167613,
+        "e": -3.2247455701167613,
+        "gyro_dps": 0.8223664122137405
+      },
+      {
+        "tick": 7130,
+        "event": "estop (q typed)"
+      }
+    ],
+    "imu_fault_tick": null,
+    "imu_fault_after_stop": false,
+    "drive_writes": 3574,
+    "drive_clipped": 0,
+    "pd_clipped": 0,
+    "tilt_guide": null,
+    "trials": null,
+    "free_end_tick": null,
+    "probe": null
+  }
+}
