@@ -45,10 +45,10 @@ python3 -m src.control.pi_loop --drive lgpio --switch on --setup hand-catch \
   --kp 0.1 --ki 0.2 --kd 0.0025 --kv 4.0 --tau-m 0.15 --i-max 0.2 \
   --theta-ref 0.05 --tilt-plan none --max-duty 0.6 \
   --duration 150 --free-s 60 --demo \
-  --out logs/runs/2026-12-15-demo/demo-3
+  --out logs/runs/2026-12-15-demo/demo-17
 ```
 
-- `--out` 만 바꿔 반복함 (`demo-1` · `demo-2` 는 리허설로 이미 씀 → 다음은 `demo-3`)
+- `--out` 만 바꿔 반복함 (`demo-1`–`demo-16` 은 이미 씀 → 다음은 `demo-17`)
 - 설정은 B35 확증값과 같음: Kp 0.1 · Ki 0.2 · **Kd 0.0025** · Kv 4.0 · τ_m 0.15 · i_max 0.2 · θ_ref +0.05 ·
   출력 상한 0.6 · 기준각 이동 상한 1.0° · arm 5° (똑바로) · 차단 40° · 200 Hz · `MOTOR_MAX_DUTY` 0.8
 - **`--demo` 는 시작 질문 6 개와 전압 입력을 생략함** (메타에 `start.confirm` = `skipped (demo)` · `vbat` null).
